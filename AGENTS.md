@@ -1,0 +1,118 @@
+# AGENTS.md: shallows
+
+A norns script with a custom SuperCollider engine: a **k-field modulator**, after the signal flow of
+the Fairfield Circuitry _Shallow Water_ BBD pedal. Audio in → randomly modulated short delay
+(non-cyclical vibrato/chorus/flanger, tape-ish) → envelope-driven low pass gate → out, with an
+animated "moonlit pool" screen.
+
+The name is deliberately not "Shallow Water": it's an homage, not the product. Keep Fairfield's name
+only in the README credit.
+
+## Status (2026-12-15)
+
+- v1.0.0 works on the user's **norns shield** (stable firmware). They're still testing it by ear.
+- Verified offline: engine compiles, NRT render shows random pitch steps, the Lua harness passes,
+  and the screen preview renders cleanly.
+- **Not yet measured on hardware:** CPU/xruns on the shield's Pi; whether the defaults and ranges
+  feel right with real sources.
+- Possible next steps, to do only if asked: tune ranges/curves from the user's listening notes;
+  CPU check; MIDI/clock-synced RATE; grid/arc support.
+
+## Files
+
+```
+shallows.lua               entry: UI, enc/key, polls, animation clock, cleanup
+lib/shallows_engine.lua    params (specs, formatters, actions → engine commands), panel table, monitor helpers
+lib/Engine_Shallows.sc     Engine_Shallows : CroneEngine; SynthDef \shallows_kfield; commands + polls
+README.md                  user docs (controls, params, install)
+test/run_tests.sh          offline test suite (see Testing)
+test/*                     harness.lua, frame.lua, raster.py, render.scd, analyze.py, CroneEngineStub.sc.stub
+```
+
+Install on the device: copy the folder to `dust/code/shallows/`. **SYSTEM > RESTART** is needed only
+when `Engine_Shallows.sc` changes; Lua-only changes need just a script reload.
+
+## Source of truth for the design
+
+The pedal's spec sheet: <https://cdn.shopify.com/s/files/1/0234/8231/files/KFM-specs.pdf>
+(extract it with `pdftotext -layout`). The topology and controls map to it as follows:
+
+| Pedal                                                                                      | Here                                                                                                                                    |
+| ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Pseudo-random generator: random voltages at random intervals; RATE sets the interval range | `TDuty.kr(Dwhite(0.04, 2.0) / rate)` triggers `Demand.kr(Dwhite(-1, 1))`. Each channel has its own stream.                              |
+| Integrator/noise filter; DAMP sets the slope                                               | two cascaded `Lag.kr` (damp/2 each)                                                                                                     |
+| DEPTH (focused on subtle)                                                                  | sweep = `depth^1.5 * 20 ms`, added one-sided to the resting delay (`time`, default 8 ms)                                                |
+| Anti-aliasing + BBD delay line                                                             | 2×LPF 12 kHz → `DelayC` (max 0.1 s) → LPF that tracks the delay, `(1024 / (2·dt)) · 0.3`, clipped to 1.5–16 kHz                         |
+| BBD noise, revealed by LPG                                                                 | `PinkNoise` added after the delay, before the recovery filter (`noise` param)                                                           |
+| Envelope follower → VC low pass (recovery filter), LPG amount                              | `Amplitude.kr` → dB-normalised 0..1 × `lpg`·2 → `open`. Cutoff = `floor·(18000/floor)^open`; RLPF+LPF; plus a mild VCA `open → 0.55..1` |
+| LPG adjust trimpot                                                                         | `floor` (param "lpg adjust", default 500 Hz)                                                                                            |
+| BOOST/PAD jumpers                                                                          | "input stage" option: −6 / 0 / +6 dB into a `tanh` soft clip                                                                            |
+| MIX (full wet = vibrato), VOLUME (unity at noon)                                           | `XFade2` equal-power; volume in dB on the Lua side, linear amp on the engine                                                            |
+| (extra)                                                                                    | `stereo`: mono sums L+R into one field; wide gives an independent field per side (the default)                                          |
+| (extra)                                                                                    | `bypass` (20 ms crossfade to the raw input), `kick` (forces a step now and rerolls the interval)                                        |
+
+Engine polls (Lua polls them at 30 Hz): `shallows_mod_l`, `shallows_mod_r` (the integrated modulation, −1..1),
+`shallows_step` (the latest random target), `shallows_open` (filter openness, 0..1).
+
+## Params (stable IDs: keep them for PSET/PMAP compatibility)
+
+Panel: `shallows_rate`, `shallows_damp`, `shallows_depth`, `shallows_lpg`, `shallows_mix`, `shallows_volume`.
+INSIDE: `shallows_time` (ms), `shallows_floor`, `shallows_input`, `shallows_noise`, `shallows_stereo`,
+`shallows_monitor`, `shallows_bypass`, `shallows_kick` (trigger).
+Separators: `shallows_panel`, `shallows_inside`.
+Startup policy: defaults plus `params:bang()`. No PSET is auto-loaded.
+
+## UI
+
+- E1 pages through the pairs (RATE·DAMP / DEPTH·LPG / MIX·VOLUME); E2/E3 edit the lit pair.
+- K2 toggles bypass ("do not dive"); K3 kicks a step and adds a ripple.
+- Screen: the waterline is a 128-sample history of `mod_l`, with height ∝ depth. Wide mode adds a dim
+  ghost line from `mod_r`. Each new `step` value spawns an ellipse ripple. The moon's brightness and
+  its reflection follow `open`. Six mini knobs at the bottom; the text brightens for 1.5 s after a turn.
+- Rendering: a `clock.run` loop at 30 fps calls `tick()` and then the global `redraw()`, so menu
+  suppression works.
+
+## Lessons learned (don't regress these)
+
+1. **System input monitor.** norns' MIX "monitor" sends the dry input straight to the outputs, beside
+   the engine. Core doesn't reset it between scripts. That's why the user heard mostly dry at 100% wet.
+   The script calls `audio.level_monitor(0)` from the `shallows_monitor` action, never
+   `params:set('monitor_level')`, which would persist into system state. `cleanup()` restores it from
+   `params:get('monitor_level')`, falling back to `norns.state.mix.monitor`. Bang order is safe: system
+   params come before script params.
+2. **Stray lines from circles.** `screen.text` (cairo_show_text) leaves the pen at the end of the text,
+   and `screen.circle` (cairo_arc) joins the pen to the arc. That drew a diagonal line on the device.
+   Always use the local `circle()` helper, which moves to `(x + r, y)` first.
+3. **Depth was too subtle** at the old curve (`depth²·12 ms`, default 0.35, about 8 cents). It's now
+   `depth^1.5·20 ms`, default 0.5, giving about ±40–50 cents peaks with the default damp.
+4. **Never ship a `.sc` stub** in this folder: norns compiles every `.sc` under `dust/code`, so a
+   duplicate `CroneEngine` would break SuperCollider. The test stub is stored as `.sc.stub`.
+5. `engine.*` commands run only after the engine loads. Don't send engine commands from Lua `cleanup()`.
+
+## Testing
+
+```bash
+shallows/test/run_tests.sh [path/to/norns-checkout] [tag]   # defaults: ../../norns, v2.9.4
+```
+
+It does the following:
+
+1. `luac -p`.
+2. Runs `harness.lua` against the real norns `paramset`/`controlspec` from the tag. It checks that
+   every engine command is banged, kick doesn't fire on bang, full encoder sweeps work, keys work,
+   600 animation frames run, screen levels are valid integers with no NaNs, and the monitor is muted
+   and then restored.
+3. `frame.lua` + `raster.py` render `play.png`/`bypass.png` previews. They emulate cairo's
+   text-pen/arc behavior; the font is approximate.
+4. Compiles the engine with a stub `CroneEngine` and NRT-renders a 440 Hz pulsed tone through the
+   SynthDef. `analyze.py` prints the per-100 ms frequency, RMS, NaN check and L/R correlation.
+   Bypass should read a steady 440 Hz with LRcorr 1.0.
+
+Environment notes:
+
+- The local `lua` is 5.5, while norns is 5.3: the harness shims `math.pow`.
+- Python deps run through `uv run --with numpy/soundfile/pillow`; no global install.
+- The local norns checkout at `../../norns` is on a 3.x branch. Read stable code with
+  `git show v2.9.4:<path>`.
+- Target **stable 260102 / v2.9.4**; there's no beta-only API use.
+- The noseda skill (`.claude/skills/noseda` in the parent folder) holds the norns conventions used here.

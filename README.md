@@ -1,0 +1,55 @@
+# shallows
+
+A k-field modulator for norns. It runs audio from input to output through a short delay whose time is pushed around by **random steps at random intervals**. The result is a non-cyclical vibrato, chorus or flanger with an old-tape wobble. After the delay comes an **envelope-driven low pass gate** that follows your playing.
+
+It is an homage to the signal flow of the Fairfield Circuitry _Shallow Water_ (a BBD pedal), rebuilt in SuperCollider. It is not a circuit model and has no affiliation with Fairfield.
+
+```
+in ─ input stage ─ anti-alias ─ modulated delay ─ +hiss ─ recovery LPF/gate ─ mix ─ volume ─ out
+              └─ envelope follower ──────────────────────────────┘
+random steps (RATE) ─ integrator (DAMP) ─ DEPTH ─┘ delay time
+```
+
+## Controls
+
+|         |                                                |
+| ------- | ---------------------------------------------- |
+| E1      | page: RATE·DAMP / DEPTH·LPG / MIX·VOLUME       |
+| E2 / E3 | the two lit knobs                              |
+| K2      | bypass (the water goes still)                  |
+| K3      | disturb the water: a new random step right now |
+
+## The screen
+
+- **Waterline:** the modulation signal scrolling right to left. Sharp steps mean low DAMP; slow swells mean high DAMP. Its height scales with DEPTH.
+- **Ripples:** each random step, placed left or right by its value.
+- **Moon and its reflection:** brightness follows how open the recovery filter is (LPG × your input envelope).
+- **Ghost line:** the right channel's independent field, shown in _wide_ mode.
+- **Knob strip:** all six panel controls; the lit pair is on the current page.
+
+## Params
+
+**SHALLOWS**: these mirror the panel.
+
+- **rate:** how often random steps land. The interval is uniformly random between about 0.04/rate and 2/rate seconds.
+- **damp:** the integrator time. Low values give sudden pitch jumps; high values give slow drift. At high damp, add some dry signal to hear it as chorus.
+- **depth:** how far the delay time moves, up to a 20 ms sweep. The curve is gentler at the low end; the default of 50% wobbles by roughly ±40 cents.
+- **lpg:** how much your envelope opens the recovery filter. Low values are darker and choke quiet notes. High values are brighter, sustain longer, and let the hiss through.
+- **mix:** dry ↔ wet, as an equal-power crossfade. Fully wet is vibrato; anything in between is chorus.
+- **volume:** output level; 0 dB is unity.
+
+**INSIDE**: the trims you'd find inside the box.
+
+- **delay time:** the resting delay, 8 ms by default. Below about 2 ms it goes flanger-ish; up to 30 ms it gets slap-chorus.
+- **lpg adjust:** the recovery filter's resting frequency. Lower it to emphasise the gate.
+- **input stage:** pad -6 dB, normal, or boost +6 dB, each into a soft clip.
+- **bbd noise:** hiss inside the delay line, which a high LPG reveals.
+- **field:** _mono_ sums L+R into one field (like the pedal). _wide_ gives each side its own independent random field.
+- **dry monitor:** _muted_ (default) or _system level_. The norns input monitor sends dry input straight to the outputs, beside the engine, so with it up even 100% wet still sounds dry. shallows mutes it while running and restores your MIX setting on exit.
+- **bypass** and **disturb the water**.
+
+On startup the script uses the defaults. Save and load PSETs from PARAMS; every param can be MIDI-mapped with PMAP.
+
+## Install
+
+Copy this folder to `dust/code/shallows/`, then run **SYSTEM > RESTART** so SuperCollider compiles `Engine_Shallows`. Select _shallows_ and feed something into the inputs.

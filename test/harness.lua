@@ -1,0 +1,67 @@
+local CORE, PROJ = arg[1], arg[2]
+math.pow = math.pow or function(a, b) return a ^ b end
+_norns = { get_time = function() return 1, 0 end }
+audio = { level_monitor = function(l) MON = l end }
+package.path = CORE .. '/lua/?.lua;' .. CORE .. '/lua/lib/?.lua;' .. CORE .. '/lua/core/?.lua;' .. package.path
+util = require 'lib/util'
+tab = require 'lib/tabutil'
+controlspec = require 'core/controlspec'
+_menu = { binarystates = { triggered = {}, on = {} }, rebuild_params = function() end }
+norns = { state = { data = '/tmp/x/', mix = { monitor = -6 } }, pmap = { data = {} } }
+local ParamSet = require 'core/paramset'
+params = ParamSet.new()
+local sent = {}
+engine = setmetatable({}, { __index = function(_, k) return function(...) sent[k] = {...} end end })
+local nprim = 0
+screen = setmetatable({
+  level = function(l) assert(math.type(l) == 'integer' and l >= 0 and l <= 15, 'bad level ' .. tostring(l)) end,
+}, { __index = function(_, k) return function(...) nprim = nprim + 1
+  for _, v in ipairs({...}) do if type(v) == 'number' then assert(v == v, 'NaN to screen.' .. k) end end end end })
+local polls = {}
+poll = { set = function(name, cb) local p = { cb = cb, start = function() end, stop = function() end }; polls[name] = p; return p end }
+local clocks = {}
+clock = { run = function(f) clocks[#clocks + 1] = f; return #clocks end, cancel = function() end, sleep = function() end }
+function include(p) return dofile(PROJ .. '/' .. p .. '.lua') end
+dofile(PROJ .. '/shallows.lua')
+assert(engine_name == nil)
+init(); assert(MON == 0, 'monitor not muted')
+for _, n in ipairs{'rate','damp','depth','lpg','mix','volume','time','floor','input','noise','stereo','bypass'} do
+  assert(sent[n], 'engine.' .. n .. ' not banged')
+end
+assert(not sent.kick, 'kick fired on bang')
+-- simulate frames: grab tick/redraw through the ui clock body is an infinite loop; call globals instead
+local t = 0
+local function frames(n)
+  for i = 1, n do
+    t = t + 1
+    polls.shallows_mod_l.cb(math.sin(t * 0.05)); polls.shallows_mod_r.cb(math.cos(t * 0.03))
+    polls.shallows_open.cb((t % 60) / 60)
+    if t % 7 == 0 then polls.shallows_step.cb(math.random() * 2 - 1) else polls.shallows_step.cb(nil and 0 or (last or 0)) end
+    redraw()
+  end
+end
+-- tick is local; drive via redraw only plus encoder/key paths
+frames(50)
+for e = 1, 3 do for p = 1, 3 do enc(1, p == 1 and -5 or 1); for d = 1, 120 do enc(2, 1); enc(3, 1); redraw() end; for d = 1, 240 do enc(2, -1); enc(3, -1); redraw() end end end
+key(3, 1); key(3, 0); assert(sent.kick, 'kick not sent')
+key(2, 1); assert(params:get('shallows_bypass') == 1); frames(10); key(2, 1); assert(params:get('shallows_bypass') == 0)
+params:set('shallows_stereo', 1); frames(5)
+for _, id in ipairs{'shallows_rate','shallows_damp','shallows_depth','shallows_lpg','shallows_mix','shallows_volume','shallows_time','shallows_floor','shallows_noise','shallows_input'} do
+  print(id, params:string(id))
+end
+cleanup()
+print('OK prims', nprim)
+clock.sleep = coroutine.yield
+init(); assert(MON == 0, 'monitor not muted')
+local co = coroutine.wrap(clocks[#clocks])
+for i = 1, 600 do
+  polls.shallows_mod_l.cb(math.sin(i * 0.05)); polls.shallows_mod_r.cb(-1)
+  polls.shallows_open.cb(1)
+  polls.shallows_step.cb(i % 3 == 0 and math.random() * 2 - 1 or 0.5)
+  if i == 300 then key(2, 1) end
+  if i == 400 then key(2, 1); key(3, 1) end
+  co()
+end
+print('OK clock frames, monitor muted while running', MON)
+cleanup()
+assert(MON and MON > 0, 'monitor not restored'); print('OK monitor restored', MON)

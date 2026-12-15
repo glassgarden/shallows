@@ -1,0 +1,141 @@
+// Engine_Shallows
+// a random-modulated short delay ("k-field") with an envelope-driven
+// recovery low pass filter, after the analogue BBD pedal topology:
+//
+//   in -> input stage -> anti-alias LPF -> modulated delay -> noise -> recovery LPF/gate -> mix -> volume -> out
+//                     \-> envelope follower ------------------------------^
+//   pseudo-random stepped generator (RATE) -> integrator (DAMP) -> DEPTH -> delay time
+//
+// commands (all smoothed in the synth):
+//   rate f      mean random events per second (0.05..30)
+//   damp f      integrator time in seconds (0.002..8)
+//   depth f     modulation depth 0..1 (depth^1.5 * 20 ms of sweep: finer at the low end)
+//   time f      resting delay in seconds (0.0005..0.04)
+//   lpg f       envelope amount to the recovery filter 0..1
+//   floor f     recovery filter resting frequency in Hz (the "LPG adjust" trim)
+//   mix f       0 = dry, 1 = wet (vibrato); equal-power crossfade
+//   volume f    linear output gain (0..4)
+//   input f     input stage gain in dB (-12..+12), soft-saturating
+//   noise f     BBD-style hiss amount 0..1
+//   stereo i    0 = mono (L+R summed, one field), 1 = wide (independent field per side)
+//   bypass i    0/1, short crossfade to the untouched input
+//   kick        force a new random step now (also rerolls the interval)
+//
+// polls: shallows_mod_l, shallows_mod_r (integrated modulation, -1..1),
+//        shallows_step (latest random target, -1..1), shallows_open (recovery filter openness, 0..1)
+
+Engine_Shallows : CroneEngine {
+	var synth;
+	var buses;
+
+	*new { arg context, doneCallback;
+		^super.new(context, doneCallback);
+	}
+
+	*synthDef {
+		^SynthDef(\shallows_kfield, {
+			arg inL = 0, inR = 1, out = 0,
+			busModL = 0, busModR = 1, busStep = 2, busOpen = 3,
+			rate = 1.5, damp = 0.3, depth = 0.5, time = 0.008,
+			lpg = 0.6, floor = 500, mix = 0.5, volume = 1,
+			input = 0, noise = 0.15, stereo = 1, bypass = 0, t_kick = 0;
+
+			var rawL = In.ar(inL), rawR = In.ar(inR);
+			var wide = stereo.lag(0.05);
+			var sum = rawL + rawR;
+			var drive = input.lag(0.05).dbamp;
+			// input stage: gain into a gentle soft clip (linear for small signals)
+			var stage = { arg x; ((x * drive * 1.2).tanh / 1.2) };
+			var srcs = [
+				stage.((sum * (1 - wide)) + (rawL * wide)),
+				stage.((sum * (1 - wide)) + (rawR * wide))
+			];
+
+			var rateK = rate.lag(0.1).max(0.01);
+			var dampK = damp.lag(0.1).max(0.002);
+			var depthS = (depth.lag(0.1).max(0) ** 1.5) * 0.02; // up to 20 ms of sweep
+			var timeK = time.lag(0.2);
+			var lpgK = lpg.lag(0.05);
+			var floorK = floor.lag(0.1).clip(50, 12000);
+
+			var fields = 2.collect { arg i;
+				// pseudo random generator: random voltages at random intervals
+				var trig = TDuty.kr(Dwhite(0.04, 2.0, inf) / rateK, t_kick) + t_kick;
+				var step = Demand.kr(trig, 0, Dwhite(-1.0, 1.0, inf));
+				// integrator + noise filter: DAMP sets the slope to the new value
+				var mod = Lag.kr(Lag.kr(step, dampK * 0.5), dampK * 0.5);
+				[mod, step]
+			};
+			var modL = fields[0][0];
+			var modR = (fields[0][0] * (1 - wide)) + (fields[1][0] * wide);
+			var mods = [modL, modR];
+
+			var opens = Array.newClear(2);
+			var chans = 2.collect { arg i;
+				var src = srcs[i];
+				var dt = (timeK + (depthS * (mods[i] * 0.5 + 0.5))).clip(0.0005, 0.09);
+				var dtA = Lag.ar(K2A.ar(dt), 0.002);
+				// BBD bandwidth follows its clock: longer delay, darker line
+				var aa = ((1024 / (2 * dtA)) * 0.3).clip(1500, 16000);
+				var line = DelayC.ar(LPF.ar(LPF.ar(src, 12000), 12000), 0.1, dtA);
+				var wet, env, envN, open, cutoff;
+				line = LPF.ar(line, aa);
+				line = line + PinkNoise.ar(noise.lag(0.1).squared * 0.004);
+				// envelope follower drives the recovery filter / gate
+				env = Amplitude.kr(src, 0.004, 0.18);
+				envN = (env.max(0.000001).ampdb.clip(-60, 0) + 60) / 60;
+				open = LagUD.kr((envN * lpgK * 2).clip(0, 1), 0.004, 0.09);
+				opens[i] = open;
+				cutoff = (floorK * ((18000 / floorK) ** open)).clip(40, 18000);
+				wet = LPF.ar(RLPF.ar(line, cutoff, 0.8), (cutoff * 1.6).min(19000));
+				wet = wet * open.linlin(0, 1, 0.55, 1);
+				XFade2.ar(src, wet, mix.lag(0.05) * 2 - 1) * volume.lag(0.05)
+			};
+
+			var b = bypass.lag(0.02);
+			Out.kr(busModL, modL);
+			Out.kr(busModR, modR);
+			Out.kr(busStep, fields[0][1]);
+			Out.kr(busOpen, opens[0]);
+			Out.ar(out, LeakDC.ar(chans * (1 - b)) + ([rawL, rawR] * b));
+		});
+	}
+
+	alloc {
+		buses = Array.fill(4, { Bus.control(context.server, 1) });
+		this.class.synthDef.send(context.server);
+		context.server.sync;
+
+		synth = Synth.new(\shallows_kfield, [
+			\inL, context.in_b[0].index,
+			\inR, context.in_b[1].index,
+			\out, context.out_b.index,
+			\busModL, buses[0].index,
+			\busModR, buses[1].index,
+			\busStep, buses[2].index,
+			\busOpen, buses[3].index
+		], context.xg);
+
+		[
+			[\rate, 0.01, 30], [\damp, 0.002, 8], [\depth, 0, 1],
+			[\time, 0.0005, 0.04], [\lpg, 0, 1], [\floor, 50, 12000],
+			[\mix, 0, 1], [\volume, 0, 4], [\input, -24, 24], [\noise, 0, 1]
+		].do { arg spec;
+			var name = spec[0], lo = spec[1], hi = spec[2];
+			this.addCommand(name, "f", { arg msg; synth.set(name, msg[1].clip(lo, hi)) });
+		};
+		this.addCommand(\stereo, "i", { arg msg; synth.set(\stereo, msg[1].clip(0, 1)) });
+		this.addCommand(\bypass, "i", { arg msg; synth.set(\bypass, msg[1].clip(0, 1)) });
+		this.addCommand(\kick, "", { synth.set(\t_kick, 1) });
+
+		this.addPoll(\shallows_mod_l, { buses[0].getSynchronous });
+		this.addPoll(\shallows_mod_r, { buses[1].getSynchronous });
+		this.addPoll(\shallows_step, { buses[2].getSynchronous });
+		this.addPoll(\shallows_open, { buses[3].getSynchronous });
+	}
+
+	free {
+		if(synth.notNil) { synth.free; synth = nil };
+		if(buses.notNil) { buses.do(_.free); buses = nil };
+	}
+}
