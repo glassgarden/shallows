@@ -38,10 +38,10 @@ temper mutes the system **monitor** level while it runs, because the engine supp
 
 ## The screen
 
-- **Waterline:** the pitch modulation as a slow tide. "Now" is the center of the screen, and the waves drift outward to the edges over about 10 seconds. The left half is the left channel and the right half the right channel: symmetric in _mono_, independent in the wide modes. Sharp steps mean low DAMP; slow swells mean high DAMP. The wave height scales with DEPTH.
-- **Ripples:** each random step lands near the center.
-- **Moon:** the low pass gate right now. It's dark between notes and swells with your playing. The thin outer halo shows the LPG knob's setting.
-- **Reflection:** the path of light on the water, longer and brighter as the gate opens.
+- **Waterline:** the pitch modulation as a slow tide, drifting from right ("now") to left over about 20 seconds. Sharp steps mean low DAMP; slow swells mean high DAMP. The wave height scales with DEPTH.
+- **Ripples:** each random step lands in the pool, left or right by its value.
+- **Moon:** brightens as the low pass gate opens with your playing, and dims between notes.
+- **Reflection:** the moon's light on the water, swaying with the waves and brighter as the gate opens.
 - **Knob strip:** all six panel controls; the lit pair is on the current page.
 
 ## Params
@@ -77,7 +77,7 @@ temper mutes the system **monitor** level while it runs, because the engine supp
 
 Effects in the fx mod's _insert_ slots work with no setup: they process shallows' whole output.
 
-On startup the script uses the defaults. Save and load PSETs from PARAMS; every param can be MIDI-mapped with PMAP.
+Your settings are saved when you leave the script (or put norns to sleep) and restored the next time you load it, so you pick up where you left off. Bypass always starts off. This session file is separate from your presets: save and load PSETs from PARAMS as usual. Every param can be MIDI-mapped with PMAP.
 
 ## Install
 

@@ -63,23 +63,27 @@ INSIDE: `shallows_time` (ms), `shallows_floor`, `shallows_input`, `shallows_nois
 `shallows_monitor`, `shallows_bypass`, `shallows_kick` (trigger).
 FX SENDS (created only if `require('core/mods').is_loaded('fx')`): `shallows_send_a`, `shallows_send_b`.
 Separators: `shallows_panel`, `shallows_inside`, `shallows_fx`.
-Startup policy: defaults plus `params:bang()`. No PSET is auto-loaded.
+Startup policy: session autosave. `cleanup()` writes `norns.state.data .. 'session.pset'` (absolute path,
+so it's not a numbered PSET and doesn't change `pset_last`), only after a complete init. `init()` reads it
+silently if present, forces `shallows_bypass` to 0 silently, then does one `params:bang()`. Numbered
+PSETs are never auto-loaded. Renaming a param ID orphans its saved session value (it's skipped).
 
 ## UI
 
 - E1 pages through the pairs (RATE·DAMP / DEPTH·LPG / MIX·VOLUME); E2/E3 edit the lit pair.
 - K2 toggles bypass ("do not dive"); K3 kicks a step and adds a ripple.
-- Screen: the waterline puts "now" at the center (columns `HALF-1`/`HALF`). `hist_l` drifts out to
-  the left and `hist_r` to the right (rings of `HALF` = 64 samples), so mono is symmetric and wide
-  is two independent halves. Height ∝ depth. Tide speed: the center sample is a running average
-  refreshed every frame and committed every `TIDE_FRAMES` = 5 frames (6 px/s, ~10 s per half).
-  No ghost line: the user found the old scrolling L line plus dim offset R line confusing, and the
-  1 px/frame scroll too fast. Ripples spawn near the center, offset by the step value (±24 px).
-  The moon is the gate right now: `glow` (`open` with instant rise, ×0.9 per frame fall) sets its fill
-  (power 0.6, since the OLED compresses high levels), an outer ring, and the reflection's length and
-  brightness, so it's dark between notes. A dim static halo of radius `MOON_R + 1 + lpg·4` shows the
-  LPG knob setting even in silence. Six mini knobs at the bottom; the text brightens for 1.5 s
-  after a turn.
+- Screen: the waterline is a slow tide of `mod_l`, newest at the right edge, drifting right to left
+  (ring of `W` samples). The newest sample is a running average refreshed every frame and committed
+  every `TIDE_FRAMES` = 5 frames (6 px/s, ~21 s across). Height ∝ depth. One line only.
+  Ripples land across the pool, x by step value. The moon is a plain disc whose level follows
+  `glow` (`open` with instant rise, ×0.9 per frame fall) on top of a resting level set by the LPG
+  knob: `rest = 1 + lpg·4`, level = `rest + glow^0.6·(15 − rest)` (power 0.6, since the OLED compresses
+  high levels). Outline when bypassed. The reflection's resting level is `2 + lpg·2` (never gone). The reflection is always drawn: dashes from
+  the waterline under the moon down to the floor, swaying with the surface, brighter with `glow`.
+  User-rejected designs, don't bring them back: a dim offset ghost line for `mod_r`; a center-out
+  waterline with ripples at the center; rings/halos around the moon; a reflection that disappears
+  when the gate closes; a 1 px/frame scroll (too fast).
+  Six mini knobs at the bottom; the text brightens for 1.5 s after a turn.
 - Rendering: a `clock.run` loop at 30 fps calls `tick()` and then the global `redraw()`, so menu
   suppression works.
 
@@ -121,7 +125,8 @@ It does the following:
 1. `luac -p`.
 2. Runs `harness.lua` against the real norns `paramset`/`controlspec` from the tag. It checks that
    every engine command is banged, kick doesn't fire on bang, full encoder sweeps work, keys work,
-   the fx sends exist and reach the engine (with a mocked fx mod), 600 animation frames run, screen levels are valid integers with no NaNs, and the monitor is muted
+   the fx sends exist and reach the engine (with a mocked fx mod), the session file round-trips
+   (values restored, bypass forced off), 600 animation frames run, screen levels are valid integers with no NaNs, and the monitor is muted
    and then restored.
 3. `frame.lua` + `raster.py` render `play.png`/`bypass.png` previews. They emulate cairo's
    text-pen/arc behavior; the font is approximate.

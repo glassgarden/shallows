@@ -35,19 +35,22 @@ local touched = { 0, 0, 0, 0, 0, 0 }   -- util.time() of last turn per panel con
 local vis = { mod_l = 0, mod_r = 0, step = 0, open = 0 }
 local glow = 0                          -- smoothed `open` for the moon: fast rise, slow fall
 local last_step = nil
--- waterline: 'now' is the center column; each side's history travels outward from it,
--- left channel to the left half, right channel to the right half
-local HALF = W // 2
-local hist_l, hist_r = {}, {}           -- rings of HALF samples, one per frame
+-- waterline: a slow tide of the (left) field, 'now' at the right edge, drifting right to left
+local hist = {}                         -- ring of W samples
 local head = 1                          -- ring buffer write position (newest sample)
-local TIDE_FRAMES = 5                   -- frames per pixel of outward travel: 6 px/s, ~10 s per half
-local acc_l, acc_r, acc_n = 0, 0, 0     -- running average for the sample being written
+local TIDE_FRAMES = 3                   -- frames per pixel of travel: 6 px/s, ~21 s across
+local acc, acc_n = 0, 0                 -- running average for the sample being written
 local ripples = {}
 local stars = {}
 local frame = 0
 
 local ui_clock
 local polls = {}
+
+-- session: every setting is saved on exit and restored on the next start, in its own file
+-- (not a numbered PSET, and it doesn't touch the PSET menu's "last" pointer)
+local function session_file() return norns.state.data .. 'session.pset' end
+local session_ready = false   -- only save after a complete init
 
 -------------------------------------------------------------------------------
 -- helpers
@@ -63,13 +66,10 @@ local function spawn_ripple(x, strength)
     life = 0.5 + 0.5 * strength,
   })
 end
-
--- surface height at screen column x. Columns HALF-1 and HALF are 'now'; the further from the
--- center, the older the sample. Mono modes give a symmetric wave; wide modes two independent ones.
+-- surface height at screen column x (W-1 = now, 0 = oldest)
 local function surface(x, amp)
-  local hist, age
-  if x < HALF then hist, age = hist_l, HALF - 1 - x else hist, age = hist_r, x - HALF end
-  local v = hist[(head - 1 - age) % HALF + 1] or 0
+  local age = W - 1 - x                 -- right edge is now, left edge is oldest
+  local v = hist[(head - 1 - age) % W + 1] or 0
   return HORIZON + v * amp
 end
 
@@ -84,17 +84,15 @@ end
 local function tick()
   frame = frame + 1
   local b = bypassed()
-  -- tide: the newest sample (center) is a live running average, refreshed every frame; every
-  -- TIDE_FRAMES it's committed and the history moves one pixel outward
+  -- tide: the newest sample (right edge) is a live running average, refreshed every frame;
+  -- every TIDE_FRAMES it's committed and the history moves one pixel left
   if acc_n >= TIDE_FRAMES then
-    head = head % HALF + 1
-    acc_l, acc_r, acc_n = 0, 0, 0
+    head = head % W + 1
+    acc, acc_n = 0, 0
   end
-  acc_l = acc_l + (b and 0 or vis.mod_l)
-  acc_r = acc_r + (b and 0 or vis.mod_r)
+  acc = acc + (b and 0 or vis.mod_l)
   acc_n = acc_n + 1
-  hist_l[head] = acc_l / acc_n
-  hist_r[head] = acc_r / acc_n
+  hist[head] = acc / acc_n
 
   -- moonlight: jumps up with the gate, fades over ~1/3 s, so short notes still register
   local target = b and 0 or vis.open
@@ -139,31 +137,18 @@ local function draw_sky(b)
     screen.pixel(s.x, s.y)
     screen.fill()
   end
-  -- halo: the LPG knob's setting, i.e. how far the gate *can* open (visible in silence too)
-  local lpg = params:get('shallows_lpg')
-  screen.level(b and 1 or 2)
-  circle(MOON_X, MOON_Y, MOON_R + 1 + lpg * 4)
-  screen.stroke()
+  -- the moon brightens with the gate (dim, never dark, between notes); bypassed it's an outline.
+  -- the OLED compresses the top levels, so spend more of the range low (power < 1)
+  circle(MOON_X, MOON_Y, MOON_R)
   if b then
     screen.level(4)
-    circle(MOON_X, MOON_Y, MOON_R)
     screen.stroke()
-    return
+  else
+    -- resting brightness follows the LPG knob (nearly dark at 0), the gate adds the rest
+    local rest = 1 + params:get('shallows_lpg') * 4
+    screen.level(math.floor(math.min(15, rest + glow ^ 0.6 * (15 - rest)) + 0.5))
+    screen.fill()
   end
-  -- the moon itself: the gate right now. Dark between notes, swelling with each one.
-  -- the OLED compresses the top levels, so spend more of the range low (power < 1)
-  local g = glow ^ 0.6
-  if glow > 0.25 then
-    screen.level(math.floor(1 + glow * 5))
-    circle(MOON_X, MOON_Y, MOON_R + 1 + lpg * 4 * glow)
-    screen.stroke()
-  end
-  screen.level(math.floor(1 + g * 14 + 0.5))
-  circle(MOON_X, MOON_Y, MOON_R - 1 + glow * 1.5)
-  screen.fill()
-  screen.level(b and 4 or math.floor(3 + g * 6))
-  circle(MOON_X, MOON_Y, MOON_R - 1 + glow * 1.5)
-  screen.stroke()
 end
 
 local function draw_water(b)
@@ -177,18 +162,18 @@ local function draw_water(b)
   screen.close()
   screen.fill()
 
-  -- moon reflection: broken dashes that sway with the field; the path of light on the water
-  -- gets longer and brighter as the gate opens, and disappears when it closes
-  local open = b and 0 or glow
-  local rows = math.floor((BOTTOM - HORIZON - 4) / 3)
-  local lit = math.floor(open * rows + 0.5)
-  for row = 0, lit - 1 do
-    local y = HORIZON + 4 + row * 3
-    local fade = 1 - row / rows
-    local sway = (surface(MOON_X - row * 3, amp) - HORIZON) * 0.8
-      + math.sin(frame * 0.13 + row * 1.7) * (0.5 + open)
-    local half = math.max(1, (MOON_R + 1) * fade + math.sin(frame * 0.07 + row) * 1.5)
-    local lvl = math.floor((1 + open ^ 0.6 * 12) * fade + 0.5)
+  -- moon reflection: always on the water, from the waterline under the moon down to the floor.
+  -- broken dashes sway with the field and shimmer; brighter as the gate opens
+  local g = b and 0 or glow ^ 0.6
+  local rest = b and 3 or 2 + params:get('shallows_lpg') * 2   -- dimmer at low LPG, never gone
+  local y0 = math.floor(surface(MOON_X, amp)) + 2
+  local span = BOTTOM - 2 - y0
+  for y = y0, BOTTOM - 2, 3 do
+    local fade = 1 - (y - y0) / math.max(span, 1) * 0.75
+    local sway = (surface(MOON_X - (y - y0), amp) - HORIZON) * 0.6
+      + math.sin(frame * 0.11 + y * 0.6) * (0.6 + g)
+    local half = math.max(1, (MOON_R + 1) * fade + math.sin(frame * 0.07 + y) * 1.5)
+    local lvl = math.floor((rest + g * (15 - rest)) * fade + 0.5)
     if lvl > 1 then
       screen.level(lvl)
       screen.move(MOON_X + sway - half, y)
@@ -292,7 +277,7 @@ function key(n, z)
     params:set('shallows_bypass', bypassed() and 0 or 1)
   elseif n == 3 and not bypassed() then
     params:set('shallows_kick', 1)
-    spawn_ripple(HALF + math.random(-6, 6), 1)
+    spawn_ripple(math.random(12, W - 12), 1)
   end
 end
 
@@ -306,8 +291,8 @@ local function start_polls()
     shallows_open = function(v) vis.open = v end,
     shallows_step = function(v)
       if last_step and math.abs(v - last_step) > 1e-4 and not bypassed() then
-        -- new steps land near 'now' (the center), nudged left/right by their value
-        spawn_ripple(HALF + v * 24, math.abs(v - last_step) * 0.5)
+        -- each step lands in the pool, left or right by its value
+        spawn_ripple(8 + (v + 1) * 0.5 * (W - 16), math.abs(v - last_step) * 0.5)
       end
       last_step = v
       vis.step = v
@@ -326,7 +311,7 @@ local function start_polls()
 end
 
 function init()
-  for i = 1, HALF do hist_l[i] = 0; hist_r[i] = 0 end
+  for i = 1, W do hist[i] = 0 end
   for i = 1, 14 do
     local x, y
     repeat
@@ -336,7 +321,12 @@ function init()
   end
 
   shallows.add_params()
-  params:bang()          -- startup policy: defaults; load PSETs from PARAMS
+  -- startup policy: restore the last session if there is one, else defaults; then apply once.
+  -- bypass always starts off, so the script never loads silently bypassed
+  if util.file_exists(session_file()) then params:read(session_file(), true) end
+  params:set('shallows_bypass', 0, true)
+  params:bang()
+  session_ready = true
 
   start_polls()
   ui_clock = clock.run(function()
@@ -349,6 +339,8 @@ function init()
 end
 
 function cleanup()
+  -- params still exist here (core resets them after cleanup); SLEEP runs this too
+  if session_ready then params:write(session_file()) end
   if ui_clock then clock.cancel(ui_clock); ui_clock = nil end
   for _, p in ipairs(polls) do p:stop() end
   polls = {}

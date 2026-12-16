@@ -20,13 +20,13 @@ mkdir -p "$OUT/core"
 git -C "$NORNS" archive "$TAG" lua | tar -x -C "$OUT/core"
 
 echo "== lua harness (params, actions, enc/key, animation clock, monitor mute/restore)"
-lua "$HERE/harness.lua" "$OUT/core" "$PROJ" 2>&1 | grep -v "clobber\|maintainer\|collision\|^!!!" || true
+lua "$HERE/harness.lua" "$OUT/core" "$PROJ" "$OUT/data/" 2>&1 | grep -v "clobber\|maintainer\|collision\|^!!!" || true
 
 if command -v uv >/dev/null; then
   echo "== screen preview"
   lua "$HERE/frame.lua" "$OUT/core" "$PROJ" "$OUT"
-  uv run -q --no-project --with pillow python -I "$HERE/raster.py" "$OUT" play mono bypass gate_closed gate_half gate_open
-  echo "   $OUT/{play,mono,bypass,gate_closed,gate_half,gate_open}.png"
+  uv run -q --no-project --with pillow python -I "$HERE/raster.py" "$OUT" play mono bypass gate_closed gate_half gate_open lpg_0 lpg_50 lpg_100
+  echo "   $OUT/{play,mono,bypass,gate_closed,gate_half,gate_open,lpg_0,lpg_50,lpg_100}.png"
 fi
 
 if command -v sclang >/dev/null; then

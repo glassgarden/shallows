@@ -7,7 +7,10 @@ util = require 'lib/util'
 tab = require 'lib/tabutil'
 controlspec = require 'core/controlspec'
 _menu = { binarystates = { triggered = {}, on = {} }, rebuild_params = function() end }
-norns = { state = { data = '/tmp/x/', mix = { monitor = -6 } }, pmap = { data = {} } }
+-- a fresh data dir per run (arg[3], from run_tests.sh), so no old session file leaks in
+local DATA = arg[3] or (os.tmpname() .. '.d/')
+os.execute('rm -rf "' .. DATA .. '" && mkdir -p "' .. DATA .. '"')
+norns = { state = { data = DATA, mix = { monitor = -6 } }, pmap = { data = {} } }
 local ParamSet = require 'core/paramset'
 params = ParamSet.new()
 local sent = {}
@@ -26,6 +29,7 @@ function include(p) return dofile(PROJ .. '/' .. p .. '.lua') end
 package.loaded['core/mods'] = { is_loaded = function(n) return n == 'fx' end }
 dofile(PROJ .. '/shallows.lua')
 assert(engine_name == nil)
+params = ParamSet.new()   -- a fresh param set per script load, like norns
 init(); assert(MON == 0, 'monitor not muted')
 for _, n in ipairs{'rate','damp','depth','lpg','mix','volume','time','floor','input','noise','stereo','bypass'} do
   assert(sent[n], 'engine.' .. n .. ' not banged')
@@ -59,6 +63,7 @@ end
 cleanup()
 print('OK prims', nprim)
 clock.sleep = coroutine.yield
+params = ParamSet.new()   -- a fresh param set per script load, like norns
 init(); assert(MON == 0, 'monitor not muted')
 local co = coroutine.wrap(clocks[#clocks])
 for i = 1, 600 do
@@ -70,5 +75,18 @@ for i = 1, 600 do
   co()
 end
 print('OK clock frames, monitor muted while running', MON)
+params:set('shallows_rate', 7); params:set('shallows_stereo', 3); params:set('shallows_bypass', 1)
 cleanup()
 assert(MON and MON > 0, 'monitor not restored'); print('OK monitor restored', MON)
+
+-- session: a fresh script instance restores the settings, with bypass forced off
+assert(util.file_exists(DATA .. 'session.pset'), 'session not written')
+params = ParamSet.new(); sent = {}
+dofile(PROJ .. '/shallows.lua')
+init()
+assert(math.abs(params:get('shallows_rate') - 7) < 0.01, 'rate not restored: ' .. params:get('shallows_rate'))
+assert(params:get('shallows_stereo') == 3, 'field not restored')
+assert(params:get('shallows_bypass') == 0 and sent.bypass[1] == 0, 'bypass should start off')
+assert(sent.stereo[1] == 2, 'restored values should reach the engine')
+print('OK session restored', params:string('shallows_rate'), params:string('shallows_stereo'))
+cleanup()

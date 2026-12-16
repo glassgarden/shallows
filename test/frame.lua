@@ -39,6 +39,13 @@ for _, g in ipairs{ { 'gate_closed', 0 }, { 'gate_half', 0.45 }, { 'gate_open', 
   for i = 1, 45 do polls.shallows_open.cb(g[2]); co() end
   shot(g[1])
 end
+-- moon/reflection at rest (gate closed) for LPG 0, 0.5, 1
+for _, l in ipairs{ { 'lpg_0', 0 }, { 'lpg_50', 0.5 }, { 'lpg_100', 1 } } do
+  params:set('shallows_lpg', l[2])
+  for i = 1, 45 do polls.shallows_open.cb(0); co() end
+  shot(l[1])
+end
+params:set('shallows_lpg', 0.6)
 -- mono field: both halves get the same values, so the waves are symmetric
 for i = 1, 330 do
   if math.random() < 0.06 then target = math.random() * 2 - 1 end
