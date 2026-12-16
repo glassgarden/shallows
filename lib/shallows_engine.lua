@@ -73,7 +73,8 @@ function Shallows.add_params(on_change)
   params:add_option('shallows_input', 'input stage', Shallows.input_options, 2)
   params:set_action('shallows_input', function(i) engine.input(input_db[i]); changed() end)
   ctl('shallows_noise', 'bbd noise', Shallows.specs.noise, function(v) engine.noise(v) end, pct)
-  params:add_option('shallows_stereo', 'field', { 'mono', 'wide' }, 2)
+  -- option order is PSET-stable: append new modes, never reorder
+  params:add_option('shallows_stereo', 'field', { 'mono', 'wide', 'mono > wide' }, 2)
   params:set_action('shallows_stereo', function(i) engine.stereo(i - 1); changed() end)
   -- the system input monitor sends dry input straight to the outputs, beside the engine;
   -- muting it here never writes the saved system mix level (see Shallows.restore_monitor)

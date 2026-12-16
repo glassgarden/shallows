@@ -17,7 +17,9 @@
 //   volume f    linear output gain (0..4)
 //   input f     input stage gain in dB (-12..+12), soft-saturating
 //   noise f     BBD-style hiss amount 0..1
-//   stereo i    0 = mono (L+R summed, one field), 1 = wide (independent field per side)
+//   stereo i    0 = mono (L+R summed, one field, same on both outs)
+//               1 = wide (L and R processed separately, independent field per side)
+//               2 = mono->wide (L+R summed into both lines, independent field per side: one guitar, stereo out)
 //   bypass i    0/1, short crossfade to the untouched input
 //   kick        force a new random step now (also rerolls the interval)
 //
@@ -41,14 +43,16 @@ Engine_Shallows : CroneEngine {
 			input = 0, noise = 0.15, stereo = 1, bypass = 0, t_kick = 0;
 
 			var rawL = In.ar(inL), rawR = In.ar(inR);
-			var wide = stereo.lag(0.05);
+			// crossfaded routing weights, so switching modes doesn't click
+			var sep = BinaryOpUGen('==', stereo, 1).lag(0.05);   // inputs kept separate (wide)
+			var indep = (stereo > 0).lag(0.05);                // independent field on the right
 			var sum = rawL + rawR;
 			var drive = input.lag(0.05).dbamp;
 			// input stage: gain into a gentle soft clip (linear for small signals)
 			var stage = { arg x; ((x * drive * 1.2).tanh / 1.2) };
 			var srcs = [
-				stage.((sum * (1 - wide)) + (rawL * wide)),
-				stage.((sum * (1 - wide)) + (rawR * wide))
+				stage.((sum * (1 - sep)) + (rawL * sep)),
+				stage.((sum * (1 - sep)) + (rawR * sep))
 			];
 
 			var rateK = rate.lag(0.1).max(0.01);
@@ -67,7 +71,7 @@ Engine_Shallows : CroneEngine {
 				[mod, step]
 			};
 			var modL = fields[0][0];
-			var modR = (fields[0][0] * (1 - wide)) + (fields[1][0] * wide);
+			var modR = (fields[0][0] * (1 - indep)) + (fields[1][0] * indep);
 			var mods = [modL, modR];
 
 			var opens = Array.newClear(2);
@@ -93,11 +97,14 @@ Engine_Shallows : CroneEngine {
 			};
 
 			var b = bypass.lag(0.02);
+			// bypass follows the field routing: in the mono modes the (untouched) sum goes to both
+			// sides, so a guitar in one jack doesn't collapse to one speaker when bypassed
+			var dry = [(sum * (1 - sep)) + (rawL * sep), (sum * (1 - sep)) + (rawR * sep)];
 			Out.kr(busModL, modL);
 			Out.kr(busModR, modR);
 			Out.kr(busStep, fields[0][1]);
 			Out.kr(busOpen, opens[0]);
-			Out.ar(out, LeakDC.ar(chans * (1 - b)) + ([rawL, rawR] * b));
+			Out.ar(out, LeakDC.ar(chans * (1 - b)) + (dry * b));
 		});
 	}
 
@@ -124,7 +131,7 @@ Engine_Shallows : CroneEngine {
 			var name = spec[0], lo = spec[1], hi = spec[2];
 			this.addCommand(name, "f", { arg msg; synth.set(name, msg[1].clip(lo, hi)) });
 		};
-		this.addCommand(\stereo, "i", { arg msg; synth.set(\stereo, msg[1].clip(0, 1)) });
+		this.addCommand(\stereo, "i", { arg msg; synth.set(\stereo, msg[1].clip(0, 2)) });
 		this.addCommand(\bypass, "i", { arg msg; synth.set(\bypass, msg[1].clip(0, 1)) });
 		this.addCommand(\kick, "", { synth.set(\t_kick, 1) });
 

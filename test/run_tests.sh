@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Offline checks for shallows (no norns needed).
-# usage: test/run_tests.sh [path/to/norns-checkout] [tag]
+# usage: test/run_tests.sh [path/to/norns-checkout] [tag]   (default checkout: ../norns, then ../../norns)
 # needs: lua + luac (5.3+), git; optional: sclang/scsynth, uv (for numpy/soundfile/pillow)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PROJ="$(dirname "$HERE")"
-NORNS="${1:-$PROJ/../../norns}"
+if [ -n "${1:-}" ]; then NORNS="$1"
+elif [ -d "$PROJ/../norns" ]; then NORNS="$PROJ/../norns"
+else NORNS="$PROJ/../../norns"; fi
 TAG="${2:-v2.9.4}"
 OUT="$(mktemp -d -t shallows-test-XXXX)"
 echo "== output: $OUT"
@@ -38,10 +40,15 @@ includePaths:
 excludePaths: []
 postInlineWarnings: false
 YAML
-  (cd "$OUT" && timeout 120 sclang -l "$OUT/lang.yaml" "$HERE/render.scd" "$OUT" > "$OUT/render.log" 2>&1) || true
-  grep -i "error\|RENDER DONE" "$OUT/render.log" || { echo "render failed, see $OUT/render.log"; exit 1; }
-  if command -v uv >/dev/null; then
-    uv run -q --no-project --with numpy --with soundfile python -I "$HERE/analyze.py" "$OUT/out.wav"
-  fi
+  # mode/feed/name: wide with both inputs; mono and mono>wide with the left input only (guitar)
+  for run in "1 both out.wav" "0 left mono_left.wav" "2 left monowide_left.wav"; do
+    set -- $run
+    echo "-- field=$1 feed=$2 -> $3"
+    (cd "$OUT" && timeout 120 sclang -l "$OUT/lang.yaml" "$HERE/render.scd" "$OUT" "$1" "$2" "$3" > "$OUT/render-$3.log" 2>&1) || true
+    grep -i "error\|RENDER DONE" "$OUT/render-$3.log" || { echo "render failed, see $OUT/render-$3.log"; exit 1; }
+    if command -v uv >/dev/null; then
+      uv run -q --no-project --with numpy --with soundfile python -I "$HERE/analyze.py" "$OUT/$3"
+    fi
+  done
 fi
 echo "== done"

@@ -48,8 +48,8 @@ The pedal's spec sheet: <https://cdn.shopify.com/s/files/1/0234/8231/files/KFM-s
 | LPG adjust trimpot                                                                         | `floor` (param "lpg adjust", default 500 Hz)                                                                                            |
 | BOOST/PAD jumpers                                                                          | "input stage" option: −6 / 0 / +6 dB into a `tanh` soft clip                                                                            |
 | MIX (full wet = vibrato), VOLUME (unity at noon)                                           | `XFade2` equal-power; volume in dB on the Lua side, linear amp on the engine                                                            |
-| (extra)                                                                                    | `stereo`: mono sums L+R into one field; wide gives an independent field per side (the default)                                          |
-| (extra)                                                                                    | `bypass` (20 ms crossfade to the raw input), `kick` (forces a step now and rerolls the interval)                                        |
+| (extra)                                                                                    | `stereo` (option order is PSET-stable, append only): 0 mono = L+R, one field; 1 wide = L/R separate, independent fields (default); 2 mono > wide = L+R into both lines, independent fields (for guitar). Routing weights `sep` (mode 1) and `indep` (mode > 0) are lagged to avoid clicks. |
+| (extra)                                                                                    | `bypass` (20 ms crossfade to the dry input, routed like the field: the mono modes send the sum to both sides), `kick` (forces a step now and rerolls the interval) |
 
 Engine polls (Lua polls them at 30 Hz): `shallows_mod_l`, `shallows_mod_r` (the integrated modulation, −1..1),
 `shallows_step` (the latest random target), `shallows_open` (filter openness, 0..1).
@@ -83,16 +83,19 @@ Startup policy: defaults plus `params:bang()`. No PSET is auto-loaded.
 2. **Stray lines from circles.** `screen.text` (cairo_show_text) leaves the pen at the end of the text,
    and `screen.circle` (cairo_arc) joins the pen to the arc. That drew a diagonal line on the device.
    Always use the local `circle()` helper, which moves to `(x + r, y)` first.
-3. **Depth was too subtle** at the old curve (`depth²·12 ms`, default 0.35, about 8 cents). It's now
+3. **Mono sources in one jack.** In _wide_ a guitar in the left input only comes out left only,
+   which is why _mono > wide_ exists. Bypass must follow the field routing too, or it collapses to
+   one side in the mono modes.
+4. **Depth was too subtle** at the old curve (`depth²·12 ms`, default 0.35, about 8 cents). It's now
    `depth^1.5·20 ms`, default 0.5, giving about ±40–50 cents peaks with the default damp.
-4. **Never ship a `.sc` stub** in this folder: norns compiles every `.sc` under `dust/code`, so a
+5. **Never ship a `.sc` stub** in this folder: norns compiles every `.sc` under `dust/code`, so a
    duplicate `CroneEngine` would break SuperCollider. The test stub is stored as `.sc.stub`.
-5. `engine.*` commands run only after the engine loads. Don't send engine commands from Lua `cleanup()`.
+6. `engine.*` commands run only after the engine loads. Don't send engine commands from Lua `cleanup()`.
 
 ## Testing
 
 ```bash
-shallows/test/run_tests.sh [path/to/norns-checkout] [tag]   # defaults: ../../norns, v2.9.4
+test/run_tests.sh [path/to/norns-checkout] [tag]   # defaults: ../norns (then ../../norns), v2.9.4
 ```
 
 It does the following:
@@ -105,14 +108,17 @@ It does the following:
 3. `frame.lua` + `raster.py` render `play.png`/`bypass.png` previews. They emulate cairo's
    text-pen/arc behavior; the font is approximate.
 4. Compiles the engine with a stub `CroneEngine` and NRT-renders a 440 Hz pulsed tone through the
-   SynthDef. `analyze.py` prints the per-100 ms frequency, RMS, NaN check and L/R correlation.
+   SynthDef three times: wide with both inputs, then mono and mono > wide with the left input only
+   (a guitar in one jack). Expect equal RMS on both sides in all three; LRcorr 1.0 for mono, below 1
+   for the wide modes, and 1.0 after the bypass at 8 s. `analyze.py` prints the per-100 ms frequency, RMS, NaN check and L/R correlation.
    Bypass should read a steady 440 Hz with LRcorr 1.0.
 
 Environment notes:
 
 - The local `lua` is 5.5, while norns is 5.3: the harness shims `math.pow`.
 - Python deps run through `uv run --with numpy/soundfile/pillow`; no global install.
-- The local norns checkout at `../../norns` is on a 3.x branch. Read stable code with
+- The project lives at `~/projects/Music/shallows` (a git repo; commit only when asked). The local
+  norns checkout at `../norns` is on a 3.x branch. Read stable code with
   `git show v2.9.4:<path>`.
 - Target **stable 260102 / v2.9.4**; there's no beta-only API use.
-- The noseda skill (`.claude/skills/noseda` in the parent folder) holds the norns conventions used here.
+- The noseda skill (`.claude/skills/noseda` in this repo) holds the norns conventions used here.

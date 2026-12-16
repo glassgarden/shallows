@@ -48,7 +48,8 @@ local polls = {}
 
 local function bypassed() return params:get('shallows_bypass') == 1 end
 
-local function wide() return params:get('shallows_stereo') == 2 end
+-- the right side has its own random field in 'wide' and 'mono > wide'
+local function wide() return params:get('shallows_stereo') ~= 1 end
 
 local function spawn_ripple(x, strength)
   if #ripples >= 14 then table.remove(ripples, 1) end

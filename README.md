@@ -39,7 +39,7 @@ temper mutes the system **monitor** level while it runs, because the engine supp
 - **Waterline:** the modulation signal scrolling right to left. Sharp steps mean low DAMP; slow swells mean high DAMP. Its height scales with DEPTH.
 - **Ripples:** each random step, placed left or right by its value.
 - **Moon and its reflection:** brightness follows how open the recovery filter is (LPG × your input envelope).
-- **Ghost line:** the right channel's independent field, shown in _wide_ mode.
+- **Ghost line:** the right channel's independent field, shown in _wide_ and _mono > wide_.
 - **Knob strip:** all six panel controls; the lit pair is on the current page.
 
 ## Params
@@ -59,7 +59,12 @@ temper mutes the system **monitor** level while it runs, because the engine supp
 - **lpg adjust:** the recovery filter's resting frequency. Lower it to emphasise the gate.
 - **input stage:** pad -6 dB, normal, or boost +6 dB, each into a soft clip.
 - **bbd noise:** hiss inside the delay line, which a high LPG reveals.
-- **field:** _mono_ sums L+R into one field (like the pedal). _wide_ gives each side its own independent random field.
+- **field:** how the two inputs and outputs are used.
+  - _mono_: sums L+R into one field, with the same result on both outputs (like the pedal).
+  - _wide_ (default): keeps L and R separate, each with its own independent random field. Best for stereo sources.
+  - _mono > wide_: sums L+R and feeds it to both sides, each with its own random field. One guitar (in either jack) comes out as a wide stereo chorus.
+
+  In both mono modes, bypass sends the dry sum to both outputs. In _wide_ it passes L and R straight through.
 - **dry monitor:** _muted_ (default) or _system level_. The norns input monitor sends dry input straight to the outputs, beside the engine, so with it up even 100% wet still sounds dry. shallows mutes it while running and restores your MIX setting on exit.
 - **bypass** and **disturb the water**.
 
