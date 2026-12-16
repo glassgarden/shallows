@@ -4,11 +4,26 @@ A k-field modulator for norns. It runs audio from input to output through a shor
 
 It is an homage to the signal flow of the Fairfield Circuitry _Shallow Water_ (a BBD pedal), rebuilt in SuperCollider. It is not a circuit model and has no affiliation with Fairfield.
 
-```
+```txt
 in ─ input stage ─ anti-alias ─ modulated delay ─ +hiss ─ recovery LPF/gate ─ mix ─ volume ─ out
               └─ envelope follower ──────────────────────────────┘
 random steps (RATE) ─ integrator (DAMP) ─ DEPTH ─┘ delay time
 ```
+
+## Install
+
+On maiden, run:
+
+```sh
+;install https://github.com/glassgarden/shallows
+```
+
+or manually install by copying the repository to your `dust/code` folder.
+
+1. Run **SYSTEM > RESTART** once, so SuperCollider compiles `lib/Engine_Shallows.sc`.
+2. Select `shallows` from the script list.
+
+temper mutes the system **monitor** level while it runs, because the engine supplies the dry signal itself (for MIX and DRY KILL). Your previous monitor level comes back when you leave the script.
 
 ## Controls
 
