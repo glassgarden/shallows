@@ -68,6 +68,12 @@ temper mutes the system **monitor** level while it runs, because the engine supp
 - **dry monitor:** _muted_ (default) or _system level_. The norns input monitor sends dry input straight to the outputs, beside the engine, so with it up even 100% wet still sounds dry. shallows mutes it while running and restores your MIX setting on exit.
 - **bypass** and **disturb the water**.
 
+**FX SENDS**: these appear only when the [fx mod](https://splines.cc/guides/fx/) is installed and enabled.
+
+- **send a** / **send b:** how much of shallows' output goes to the effects in the fx mod's _send a_ and _send b_ slots. For example, put a reverb in _send a_ and turn **send a** up. The sends take the final output, after VOLUME, so bypass keeps feeding them the dry signal and tails ring out naturally.
+
+Effects in the fx mod's _insert_ slots work with no setup: they process shallows' whole output.
+
 On startup the script uses the defaults. Save and load PSETs from PARAMS; every param can be MIDI-mapped with PMAP.
 
 ## Install

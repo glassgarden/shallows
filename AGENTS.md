@@ -50,6 +50,7 @@ The pedal's spec sheet: <https://cdn.shopify.com/s/files/1/0234/8231/files/KFM-s
 | MIX (full wet = vibrato), VOLUME (unity at noon)                                           | `XFade2` equal-power; volume in dB on the Lua side, linear amp on the engine                                                            |
 | (extra)                                                                                    | `stereo` (option order is PSET-stable, append only): 0 mono = L+R, one field; 1 wide = L/R separate, independent fields (default); 2 mono > wide = L+R into both lines, independent fields (for guitar). Routing weights `sep` (mode 1) and `indep` (mode > 0) are lagged to avoid clicks. |
 | (extra)                                                                                    | `bypass` (20 ms crossfade to the dry input, routed like the field: the mono modes send the sum to both sides), `kick` (forces a step now and rerolls the interval) |
+| (extra)                                                                                    | fx mod sends: `send_a`/`send_b` (0..1) copy the final output (post-volume, bypass included) to the global `~sendA`/`~sendB` stereo buses, read once in `alloc`. If they're nil, the sends go to an owned private `sinkBus`, never to the main out (doubledecker's `? outputBus` fallback would double the dry signal). Inserts need nothing from us. |
 
 Engine polls (Lua polls them at 30 Hz): `shallows_mod_l`, `shallows_mod_r` (the integrated modulation, −1..1),
 `shallows_step` (the latest random target), `shallows_open` (filter openness, 0..1).
@@ -59,7 +60,8 @@ Engine polls (Lua polls them at 30 Hz): `shallows_mod_l`, `shallows_mod_r` (the 
 Panel: `shallows_rate`, `shallows_damp`, `shallows_depth`, `shallows_lpg`, `shallows_mix`, `shallows_volume`.
 INSIDE: `shallows_time` (ms), `shallows_floor`, `shallows_input`, `shallows_noise`, `shallows_stereo`,
 `shallows_monitor`, `shallows_bypass`, `shallows_kick` (trigger).
-Separators: `shallows_panel`, `shallows_inside`.
+FX SENDS (created only if `require('core/mods').is_loaded('fx')`): `shallows_send_a`, `shallows_send_b`.
+Separators: `shallows_panel`, `shallows_inside`, `shallows_fx`.
 Startup policy: defaults plus `params:bang()`. No PSET is auto-loaded.
 
 ## UI
@@ -91,6 +93,9 @@ Startup policy: defaults plus `params:bang()`. No PSET is auto-loaded.
 5. **Never ship a `.sc` stub** in this folder: norns compiles every `.sc` under `dust/code`, so a
    duplicate `CroneEngine` would break SuperCollider. The test stub is stored as `.sc.stub`.
 6. `engine.*` commands run only after the engine loads. Don't send engine commands from Lua `cleanup()`.
+7. **fx mod buses.** sixolet/fx makes `~sendA`/`~sendB` at SC startup; the sonocircuit fork makes them on
+   `/fxmod/alloc` at `script_pre_init`, which matron sends before the engine load. `mods.is_loaded`
+   is true only after an enable plus a restart. Guide: https://splines.cc/guides/fx/
 
 ## Testing
 
@@ -103,14 +108,15 @@ It does the following:
 1. `luac -p`.
 2. Runs `harness.lua` against the real norns `paramset`/`controlspec` from the tag. It checks that
    every engine command is banged, kick doesn't fire on bang, full encoder sweeps work, keys work,
-   600 animation frames run, screen levels are valid integers with no NaNs, and the monitor is muted
+   the fx sends exist and reach the engine (with a mocked fx mod), 600 animation frames run, screen levels are valid integers with no NaNs, and the monitor is muted
    and then restored.
 3. `frame.lua` + `raster.py` render `play.png`/`bypass.png` previews. They emulate cairo's
    text-pen/arc behavior; the font is approximate.
 4. Compiles the engine with a stub `CroneEngine` and NRT-renders a 440 Hz pulsed tone through the
    SynthDef three times: wide with both inputs, then mono and mono > wide with the left input only
    (a guitar in one jack). Expect equal RMS on both sides in all three; LRcorr 1.0 for mono, below 1
-   for the wide modes, and 1.0 after the bypass at 8 s. `analyze.py` prints the per-100 ms frequency, RMS, NaN check and L/R correlation.
+   for the wide modes, and 1.0 after the bypass at 8 s. A fourth run routes send A to the main out
+   at level 1: RMS must double (0.131 → 0.262). `analyze.py` prints the per-100 ms frequency, RMS, NaN check and L/R correlation.
    Bypass should read a steady 440 Hz with LRcorr 1.0.
 
 Environment notes:

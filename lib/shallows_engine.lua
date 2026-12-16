@@ -20,6 +20,7 @@ Shallows.specs = {
   time   = controlspec.new(0.5, 30, 'exp', 0, 8, 'ms'),
   floor  = controlspec.new(120, 4000, 'exp', 0, 500, 'Hz'),
   noise  = controlspec.new(0, 1, 'lin', 0, 0.15, ''),
+  send   = controlspec.new(0, 1, 'lin', 0, 0, ''),
 }
 
 -- the six front-panel controls, in panel order
@@ -39,6 +40,13 @@ local input_db = { -6, 0, 6 }
 function Shallows.restore_monitor()
   local db = params.lookup['monitor_level'] and params:get('monitor_level') or norns.state.mix.monitor
   audio.level_monitor(util.dbamp(db))
+end
+
+-- the fx mod (sixolet/fx or the sonocircuit fork) is installed in dust/code/fx; mods load at boot,
+-- so is_loaded() is true only when it's enabled and norns has restarted since
+function Shallows.fx_mod_loaded()
+  local ok, mods = pcall(require, 'core/mods')
+  return ok and type(mods) == 'table' and mods.is_loaded ~= nil and mods.is_loaded('fx') or false
 end
 
 function Shallows.add_params(on_change)
@@ -87,6 +95,13 @@ function Shallows.add_params(on_change)
   params:set_action('shallows_bypass', function(v) engine.bypass(v); changed() end)
   params:add_trigger('shallows_kick', 'disturb the water')
   params:set_action('shallows_kick', function() engine.kick(); changed() end)
+
+  -- sends to the fx mod's "send a" / "send b" effects; inserts need nothing from us
+  if Shallows.fx_mod_loaded() then
+    params:add_separator('shallows_fx', 'FX SENDS')
+    ctl('shallows_send_a', 'send a', Shallows.specs.send, function(v) engine.send_a(v) end, pct)
+    ctl('shallows_send_b', 'send b', Shallows.specs.send, function(v) engine.send_b(v) end, pct)
+  end
 end
 
 return Shallows

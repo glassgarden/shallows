@@ -22,6 +22,8 @@ poll = { set = function(name, cb) local p = { cb = cb, start = function() end, s
 local clocks = {}
 clock = { run = function(f) clocks[#clocks + 1] = f; return #clocks end, cancel = function() end, sleep = function() end }
 function include(p) return dofile(PROJ .. '/' .. p .. '.lua') end
+-- pretend the fx mod is enabled so the FX SENDS params get created
+package.loaded['core/mods'] = { is_loaded = function(n) return n == 'fx' end }
 dofile(PROJ .. '/shallows.lua')
 assert(engine_name == nil)
 init(); assert(MON == 0, 'monitor not muted')
@@ -29,6 +31,9 @@ for _, n in ipairs{'rate','damp','depth','lpg','mix','volume','time','floor','in
   assert(sent[n], 'engine.' .. n .. ' not banged')
 end
 assert(not sent.kick, 'kick fired on bang')
+assert(sent.send_a and sent.send_b and sent.send_a[1] == 0, 'fx sends not banged at 0')
+params:set('shallows_send_a', 0.5); assert(sent.send_a[1] == 0.5)
+print('OK fx sends', params:string('shallows_send_a'))
 -- simulate frames: grab tick/redraw through the ui clock body is an infinite loop; call globals instead
 local t = 0
 local function frames(n)

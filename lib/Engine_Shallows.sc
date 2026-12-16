@@ -23,12 +23,18 @@
 //   bypass i    0/1, short crossfade to the untouched input
 //   kick        force a new random step now (also rerolls the interval)
 //
+//   send_a f    level 0..1 to the fx mod's ~sendA bus (post-volume, includes bypass)
+//   send_b f    level 0..1 to the fx mod's ~sendB bus
+//               (fx mod: https://github.com/sixolet/fx or the sonocircuit fork; without it the
+//               sends go to a private silent bus, never to the main output)
+//
 // polls: shallows_mod_l, shallows_mod_r (integrated modulation, -1..1),
 //        shallows_step (latest random target, -1..1), shallows_open (recovery filter openness, 0..1)
 
 Engine_Shallows : CroneEngine {
 	var synth;
 	var buses;
+	var sinkBus; // owned fallback for the sends when the fx mod isn't there
 
 	*new { arg context, doneCallback;
 		^super.new(context, doneCallback);
@@ -40,7 +46,8 @@ Engine_Shallows : CroneEngine {
 			busModL = 0, busModR = 1, busStep = 2, busOpen = 3,
 			rate = 1.5, damp = 0.3, depth = 0.5, time = 0.008,
 			lpg = 0.6, floor = 500, mix = 0.5, volume = 1,
-			input = 0, noise = 0.15, stereo = 1, bypass = 0, t_kick = 0;
+			input = 0, noise = 0.15, stereo = 1, bypass = 0, t_kick = 0,
+			sendABus = 0, sendBBus = 0, sendA = 0, sendB = 0;
 
 			var rawL = In.ar(inL), rawR = In.ar(inR);
 			// crossfaded routing weights, so switching modes doesn't click
@@ -100,16 +107,31 @@ Engine_Shallows : CroneEngine {
 			// bypass follows the field routing: in the mono modes the (untouched) sum goes to both
 			// sides, so a guitar in one jack doesn't collapse to one speaker when bypassed
 			var dry = [(sum * (1 - sep)) + (rawL * sep), (sum * (1 - sep)) + (rawR * sep)];
+			// the final output also feeds the fx mod sends (post-volume, like a pedal into the next one)
+			var final = LeakDC.ar(chans * (1 - b)) + (dry * b);
 			Out.kr(busModL, modL);
 			Out.kr(busModR, modR);
 			Out.kr(busStep, fields[0][1]);
 			Out.kr(busOpen, opens[0]);
-			Out.ar(out, LeakDC.ar(chans * (1 - b)) + (dry * b));
+			Out.ar(out, final);
+			Out.ar(sendABus, final * sendA.lag(0.05));
+			Out.ar(sendBBus, final * sendB.lag(0.05));
 		});
 	}
 
 	alloc {
+		var sendBusA, sendBusB;
 		buses = Array.fill(4, { Bus.control(context.server, 1) });
+		// fx mod's global stereo send buses (sixolet/fx makes them at startup, the
+		// sonocircuit fork at script_pre_init, before engine load)
+		sendBusA = ~sendA;
+		sendBusB = ~sendB;
+		if(sendBusA.isNil or: { sendBusB.isNil }) {
+			sinkBus = Bus.audio(context.server, 2);
+			sendBusA = sendBusA ? sinkBus;
+			sendBusB = sendBusB ? sinkBus;
+			"Engine_Shallows: fx mod send buses not found; sends are silent".postln;
+		};
 		this.class.synthDef.send(context.server);
 		context.server.sync;
 
@@ -120,7 +142,9 @@ Engine_Shallows : CroneEngine {
 			\busModL, buses[0].index,
 			\busModR, buses[1].index,
 			\busStep, buses[2].index,
-			\busOpen, buses[3].index
+			\busOpen, buses[3].index,
+			\sendABus, sendBusA.index,
+			\sendBBus, sendBusB.index
 		], context.xg);
 
 		[
@@ -134,6 +158,8 @@ Engine_Shallows : CroneEngine {
 		this.addCommand(\stereo, "i", { arg msg; synth.set(\stereo, msg[1].clip(0, 2)) });
 		this.addCommand(\bypass, "i", { arg msg; synth.set(\bypass, msg[1].clip(0, 1)) });
 		this.addCommand(\kick, "", { synth.set(\t_kick, 1) });
+		this.addCommand(\send_a, "f", { arg msg; synth.set(\sendA, msg[1].clip(0, 1)) });
+		this.addCommand(\send_b, "f", { arg msg; synth.set(\sendB, msg[1].clip(0, 1)) });
 
 		this.addPoll(\shallows_mod_l, { buses[0].getSynchronous });
 		this.addPoll(\shallows_mod_r, { buses[1].getSynchronous });
@@ -144,5 +170,6 @@ Engine_Shallows : CroneEngine {
 	free {
 		if(synth.notNil) { synth.free; synth = nil };
 		if(buses.notNil) { buses.do(_.free); buses = nil };
+		if(sinkBus.notNil) { sinkBus.free; sinkBus = nil };
 	}
 }

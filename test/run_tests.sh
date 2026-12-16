@@ -41,10 +41,11 @@ excludePaths: []
 postInlineWarnings: false
 YAML
   # mode/feed/name: wide with both inputs; mono and mono>wide with the left input only (guitar)
-  for run in "1 both out.wav" "0 left mono_left.wav" "2 left monowide_left.wav"; do
+  # last run: send A routed to the main out at level 1 -> RMS should double (0.131 -> 0.262)
+  for run in "1 both out.wav 0" "0 left mono_left.wav 0" "2 left monowide_left.wav 0" "1 both send_a.wav 1"; do
     set -- $run
-    echo "-- field=$1 feed=$2 -> $3"
-    (cd "$OUT" && timeout 120 sclang -l "$OUT/lang.yaml" "$HERE/render.scd" "$OUT" "$1" "$2" "$3" > "$OUT/render-$3.log" 2>&1) || true
+    echo "-- field=$1 feed=$2 send_a=$4 -> $3"
+    (cd "$OUT" && timeout 120 sclang -l "$OUT/lang.yaml" "$HERE/render.scd" "$OUT" "$1" "$2" "$3" "$4" > "$OUT/render-$3.log" 2>&1) || true
     grep -i "error\|RENDER DONE" "$OUT/render-$3.log" || { echo "render failed, see $OUT/render-$3.log"; exit 1; }
     if command -v uv >/dev/null; then
       uv run -q --no-project --with numpy --with soundfile python -I "$HERE/analyze.py" "$OUT/$3"
