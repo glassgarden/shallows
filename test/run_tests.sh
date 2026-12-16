@@ -25,8 +25,8 @@ lua "$HERE/harness.lua" "$OUT/core" "$PROJ" 2>&1 | grep -v "clobber\|maintainer\
 if command -v uv >/dev/null; then
   echo "== screen preview"
   lua "$HERE/frame.lua" "$OUT/core" "$PROJ" "$OUT"
-  uv run -q --no-project --with pillow python -I "$HERE/raster.py" "$OUT" play bypass
-  echo "   $OUT/play.png  $OUT/bypass.png"
+  uv run -q --no-project --with pillow python -I "$HERE/raster.py" "$OUT" play mono bypass gate_closed gate_half gate_open
+  echo "   $OUT/{play,mono,bypass,gate_closed,gate_half,gate_open}.png"
 fi
 
 if command -v sclang >/dev/null; then
@@ -51,5 +51,11 @@ YAML
       uv run -q --no-project --with numpy --with soundfile python -I "$HERE/analyze.py" "$OUT/$3"
     fi
   done
+  echo "-- lpg sweep (110 Hz saw at -18 dBFS, wet, no modulation): centroid should rise at every step"
+  (cd "$OUT" && timeout 120 sclang -l "$OUT/lang.yaml" "$HERE/lpg_sweep.scd" "$OUT" > "$OUT/render-lpg.log" 2>&1) || true
+  grep -q "RENDER DONE" "$OUT/render-lpg.log" || { echo "lpg render failed, see $OUT/render-lpg.log"; exit 1; }
+  if command -v uv >/dev/null; then
+    uv run -q --no-project --with numpy --with soundfile python -I "$HERE/lpg_analyze.py" "$OUT/lpg.wav"
+  fi
 fi
 echo "== done"

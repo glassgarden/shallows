@@ -66,7 +66,8 @@ Engine_Shallows : CroneEngine {
 			var dampK = damp.lag(0.1).max(0.002);
 			var depthS = (depth.lag(0.1).max(0) ** 1.5) * 0.02; // up to 20 ms of sweep
 			var timeK = time.lag(0.2);
-			var lpgK = lpg.lag(0.05);
+			// sqrt curve: the first part of the knob already moves out of the muffled zone
+			var lpgK = lpg.lag(0.05).max(0).sqrt;
 			var floorK = floor.lag(0.1).clip(50, 12000);
 
 			var fields = 2.collect { arg i;
@@ -94,8 +95,11 @@ Engine_Shallows : CroneEngine {
 				line = line + PinkNoise.ar(noise.lag(0.1).squared * 0.004);
 				// envelope follower drives the recovery filter / gate
 				env = Amplitude.kr(src, 0.004, 0.18);
-				envN = (env.max(0.000001).ampdb.clip(-60, 0) + 60) / 60;
-				open = LagUD.kr((envN * lpgK * 2).clip(0, 1), 0.004, 0.09);
+				// envelope over the playing range: -54 dBFS -> 0, -6 dBFS -> 1
+				envN = ((env.max(0.000001).ampdb + 54) / 48).clip(0, 1);
+				// open: exponent of the cutoff sweep (log-frequency, floor..18 kHz). x1.3 keeps the
+				// whole knob useful; only loud notes near full LPG pin it open. LPG 0 = resting floor.
+				open = LagUD.kr((envN * lpgK * 1.3).clip(0, 1), 0.004, 0.09);
 				opens[i] = open;
 				cutoff = (floorK * ((18000 / floorK) ** open)).clip(40, 18000);
 				wet = LPF.ar(RLPF.ar(line, cutoff, 0.8), (cutoff * 1.6).min(19000));

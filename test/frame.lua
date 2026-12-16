@@ -23,16 +23,30 @@ init()
 local co = coroutine.wrap(clocks[1])
 -- a stepped, damped random field
 local target, cur = 0, 0
-for i = 1, 160 do
+for i = 1, 400 do
   if math.random() < 0.06 then target = math.random() * 2 - 1 end
   cur = cur + (target - cur) * 0.12
   polls.shallows_mod_l.cb(cur); polls.shallows_mod_r.cb(cur * -0.6 + 0.2)
   polls.shallows_step.cb(target)
   polls.shallows_open.cb(0.75)
-  if i == 150 then enc(3, 2) end
+  if i == 390 then enc(3, 2) end
   co()
 end
 local function shot(name) log = io.open(OUT .. '/' .. name .. '.txt', 'w'); redraw(); log:close(); log = nil end
 shot('play')
+-- moon/reflection at three gate levels (silence, half, full) for the LPG visuals
+for _, g in ipairs{ { 'gate_closed', 0 }, { 'gate_half', 0.45 }, { 'gate_open', 1 } } do
+  for i = 1, 45 do polls.shallows_open.cb(g[2]); co() end
+  shot(g[1])
+end
+-- mono field: both halves get the same values, so the waves are symmetric
+for i = 1, 330 do
+  if math.random() < 0.06 then target = math.random() * 2 - 1 end
+  cur = cur + (target - cur) * 0.12
+  polls.shallows_mod_l.cb(cur); polls.shallows_mod_r.cb(cur)
+  polls.shallows_step.cb(target)
+  co()
+end
+shot('mono')
 params:set('shallows_bypass', 1); for i = 1, 40 do co() end
 shot('bypass')

@@ -26,7 +26,8 @@ lib/shallows_engine.lua    params (specs, formatters, actions → engine command
 lib/Engine_Shallows.sc     Engine_Shallows : CroneEngine; SynthDef \shallows_kfield; commands + polls
 README.md                  user docs (controls, params, install)
 test/run_tests.sh          offline test suite (see Testing)
-test/*                     harness.lua, frame.lua, raster.py, render.scd, analyze.py, CroneEngineStub.sc.stub
+test/*                     harness.lua, frame.lua, raster.py, render.scd, analyze.py, lpg_sweep.scd,
+                           lpg_analyze.py, CroneEngineStub.sc.stub
 ```
 
 Install on the device: copy the folder to `dust/code/shallows/`. **SYSTEM > RESTART** is needed only
@@ -44,7 +45,7 @@ The pedal's spec sheet: <https://cdn.shopify.com/s/files/1/0234/8231/files/KFM-s
 | DEPTH (focused on subtle)                                                                  | sweep = `depth^1.5 * 20 ms`, added one-sided to the resting delay (`time`, default 8 ms)                                                |
 | Anti-aliasing + BBD delay line                                                             | 2×LPF 12 kHz → `DelayC` (max 0.1 s) → LPF that tracks the delay, `(1024 / (2·dt)) · 0.3`, clipped to 1.5–16 kHz                         |
 | BBD noise, revealed by LPG                                                                 | `PinkNoise` added after the delay, before the recovery filter (`noise` param)                                                           |
-| Envelope follower → VC low pass (recovery filter), LPG amount                              | `Amplitude.kr` → dB-normalised 0..1 × `lpg`·2 → `open`. Cutoff = `floor·(18000/floor)^open`; RLPF+LPF; plus a mild VCA `open → 0.55..1` |
+| Envelope follower → VC low pass (recovery filter), LPG amount                              | `Amplitude.kr` → dB window −54..−6 dBFS → 0..1, × `sqrt(lpg)`·1.3, clipped → `open`. Cutoff = `floor·(18000/floor)^open`; RLPF+LPF; plus a mild VCA `open → 0.55..1` |
 | LPG adjust trimpot                                                                         | `floor` (param "lpg adjust", default 500 Hz)                                                                                            |
 | BOOST/PAD jumpers                                                                          | "input stage" option: −6 / 0 / +6 dB into a `tanh` soft clip                                                                            |
 | MIX (full wet = vibrato), VOLUME (unity at noon)                                           | `XFade2` equal-power; volume in dB on the Lua side, linear amp on the engine                                                            |
@@ -68,9 +69,17 @@ Startup policy: defaults plus `params:bang()`. No PSET is auto-loaded.
 
 - E1 pages through the pairs (RATE·DAMP / DEPTH·LPG / MIX·VOLUME); E2/E3 edit the lit pair.
 - K2 toggles bypass ("do not dive"); K3 kicks a step and adds a ripple.
-- Screen: the waterline is a 128-sample history of `mod_l`, with height ∝ depth. Wide mode adds a dim
-  ghost line from `mod_r`. Each new `step` value spawns an ellipse ripple. The moon's brightness and
-  its reflection follow `open`. Six mini knobs at the bottom; the text brightens for 1.5 s after a turn.
+- Screen: the waterline puts "now" at the center (columns `HALF-1`/`HALF`). `hist_l` drifts out to
+  the left and `hist_r` to the right (rings of `HALF` = 64 samples), so mono is symmetric and wide
+  is two independent halves. Height ∝ depth. Tide speed: the center sample is a running average
+  refreshed every frame and committed every `TIDE_FRAMES` = 5 frames (6 px/s, ~10 s per half).
+  No ghost line: the user found the old scrolling L line plus dim offset R line confusing, and the
+  1 px/frame scroll too fast. Ripples spawn near the center, offset by the step value (±24 px).
+  The moon is the gate right now: `glow` (`open` with instant rise, ×0.9 per frame fall) sets its fill
+  (power 0.6, since the OLED compresses high levels), an outer ring, and the reflection's length and
+  brightness, so it's dark between notes. A dim static halo of radius `MOON_R + 1 + lpg·4` shows the
+  LPG knob setting even in silence. Six mini knobs at the bottom; the text brightens for 1.5 s
+  after a turn.
 - Rendering: a `clock.run` loop at 30 fps calls `tick()` and then the global `redraw()`, so menu
   suppression works.
 
@@ -88,12 +97,16 @@ Startup policy: defaults plus `params:bang()`. No PSET is auto-loaded.
 3. **Mono sources in one jack.** In _wide_ a guitar in the left input only comes out left only,
    which is why _mono > wide_ exists. Bypass must follow the field routing too, or it collapses to
    one side in the mono modes.
-4. **Depth was too subtle** at the old curve (`depth²·12 ms`, default 0.35, about 8 cents). It's now
+4. **LPG range.** The old `envN(−60..0 dB)·lpg·2` mapping sat in the muffled zone for the first
+   quarter and pinned the filter open above ~70% (the user felt both halves were dead). It's now
+   `envW(−54..−6 dB)·sqrt(lpg)·1.3`. `test/lpg_sweep.scd` checks that the centroid rises at every
+   step: 303/678/992/1461/1926/2332 Hz at lpg 0/.1/.25/.5/.75/1 with a −18 dBFS saw.
+5. **Depth was too subtle** at the old curve (`depth²·12 ms`, default 0.35, about 8 cents). It's now
    `depth^1.5·20 ms`, default 0.5, giving about ±40–50 cents peaks with the default damp.
-5. **Never ship a `.sc` stub** in this folder: norns compiles every `.sc` under `dust/code`, so a
+6. **Never ship a `.sc` stub** in this folder: norns compiles every `.sc` under `dust/code`, so a
    duplicate `CroneEngine` would break SuperCollider. The test stub is stored as `.sc.stub`.
-6. `engine.*` commands run only after the engine loads. Don't send engine commands from Lua `cleanup()`.
-7. **fx mod buses.** sixolet/fx makes `~sendA`/`~sendB` at SC startup; the sonocircuit fork makes them on
+7. `engine.*` commands run only after the engine loads. Don't send engine commands from Lua `cleanup()`.
+8. **fx mod buses.** sixolet/fx makes `~sendA`/`~sendB` at SC startup; the sonocircuit fork makes them on
    `/fxmod/alloc` at `script_pre_init`, which matron sends before the engine load. `mods.is_loaded`
    is true only after an enable plus a restart. Guide: https://splines.cc/guides/fx/
 

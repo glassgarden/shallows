@@ -38,10 +38,10 @@ temper mutes the system **monitor** level while it runs, because the engine supp
 
 ## The screen
 
-- **Waterline:** the modulation signal scrolling right to left. Sharp steps mean low DAMP; slow swells mean high DAMP. Its height scales with DEPTH.
-- **Ripples:** each random step, placed left or right by its value.
-- **Moon and its reflection:** brightness follows how open the recovery filter is (LPG × your input envelope).
-- **Ghost line:** the right channel's independent field, shown in _wide_ and _mono > wide_.
+- **Waterline:** the pitch modulation as a slow tide. "Now" is the center of the screen, and the waves drift outward to the edges over about 10 seconds. The left half is the left channel and the right half the right channel: symmetric in _mono_, independent in the wide modes. Sharp steps mean low DAMP; slow swells mean high DAMP. The wave height scales with DEPTH.
+- **Ripples:** each random step lands near the center.
+- **Moon:** the low pass gate right now. It's dark between notes and swells with your playing. The thin outer halo shows the LPG knob's setting.
+- **Reflection:** the path of light on the water, longer and brighter as the gate opens.
 - **Knob strip:** all six panel controls; the lit pair is on the current page.
 
 ## Params

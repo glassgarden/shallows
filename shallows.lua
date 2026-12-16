@@ -33,9 +33,15 @@ local touched = { 0, 0, 0, 0, 0, 0 }   -- util.time() of last turn per panel con
 
 -- visual state fed by engine polls
 local vis = { mod_l = 0, mod_r = 0, step = 0, open = 0 }
+local glow = 0                          -- smoothed `open` for the moon: fast rise, slow fall
 local last_step = nil
-local hist_l, hist_r = {}, {}
-local head = 0                          -- ring buffer write position
+-- waterline: 'now' is the center column; each side's history travels outward from it,
+-- left channel to the left half, right channel to the right half
+local HALF = W // 2
+local hist_l, hist_r = {}, {}           -- rings of HALF samples, one per frame
+local head = 1                          -- ring buffer write position (newest sample)
+local TIDE_FRAMES = 5                   -- frames per pixel of outward travel: 6 px/s, ~10 s per half
+local acc_l, acc_r, acc_n = 0, 0, 0     -- running average for the sample being written
 local ripples = {}
 local stars = {}
 local frame = 0
@@ -48,9 +54,6 @@ local polls = {}
 
 local function bypassed() return params:get('shallows_bypass') == 1 end
 
--- the right side has its own random field in 'wide' and 'mono > wide'
-local function wide() return params:get('shallows_stereo') ~= 1 end
-
 local function spawn_ripple(x, strength)
   if #ripples >= 14 then table.remove(ripples, 1) end
   table.insert(ripples, {
@@ -61,9 +64,12 @@ local function spawn_ripple(x, strength)
   })
 end
 
--- surface height at screen column x (0 = oldest, W-1 = newest)
-local function surface(hist, x, amp)
-  local v = hist[(head + x) % W + 1] or 0
+-- surface height at screen column x. Columns HALF-1 and HALF are 'now'; the further from the
+-- center, the older the sample. Mono modes give a symmetric wave; wide modes two independent ones.
+local function surface(x, amp)
+  local hist, age
+  if x < HALF then hist, age = hist_l, HALF - 1 - x else hist, age = hist_r, x - HALF end
+  local v = hist[(head - 1 - age) % HALF + 1] or 0
   return HORIZON + v * amp
 end
 
@@ -78,9 +84,21 @@ end
 local function tick()
   frame = frame + 1
   local b = bypassed()
-  head = head % W + 1
-  hist_l[head] = b and 0 or vis.mod_l
-  hist_r[head] = b and 0 or vis.mod_r
+  -- tide: the newest sample (center) is a live running average, refreshed every frame; every
+  -- TIDE_FRAMES it's committed and the history moves one pixel outward
+  if acc_n >= TIDE_FRAMES then
+    head = head % HALF + 1
+    acc_l, acc_r, acc_n = 0, 0, 0
+  end
+  acc_l = acc_l + (b and 0 or vis.mod_l)
+  acc_r = acc_r + (b and 0 or vis.mod_r)
+  acc_n = acc_n + 1
+  hist_l[head] = acc_l / acc_n
+  hist_r[head] = acc_r / acc_n
+
+  -- moonlight: jumps up with the gate, fades over ~1/3 s, so short notes still register
+  local target = b and 0 or vis.open
+  glow = target > glow and target or glow * 0.9
 
   -- ripples spread faster when the field is nervous (low damp)
   local damp = params:get('shallows_damp')
@@ -121,40 +139,56 @@ local function draw_sky(b)
     screen.pixel(s.x, s.y)
     screen.fill()
   end
-  -- the moon glows with the recovery filter (LPG openness)
-  local open = b and 0 or vis.open
-  local lvl = math.floor(2 + open * 13 + 0.5)
-  if not b and open > 0.55 then
-    screen.level(math.floor((open - 0.5) * 6))
-    circle(MOON_X, MOON_Y, MOON_R + 3)
+  -- halo: the LPG knob's setting, i.e. how far the gate *can* open (visible in silence too)
+  local lpg = params:get('shallows_lpg')
+  screen.level(b and 1 or 2)
+  circle(MOON_X, MOON_Y, MOON_R + 1 + lpg * 4)
+  screen.stroke()
+  if b then
+    screen.level(4)
+    circle(MOON_X, MOON_Y, MOON_R)
+    screen.stroke()
+    return
+  end
+  -- the moon itself: the gate right now. Dark between notes, swelling with each one.
+  -- the OLED compresses the top levels, so spend more of the range low (power < 1)
+  local g = glow ^ 0.6
+  if glow > 0.25 then
+    screen.level(math.floor(1 + glow * 5))
+    circle(MOON_X, MOON_Y, MOON_R + 1 + lpg * 4 * glow)
     screen.stroke()
   end
-  screen.level(lvl)
-  circle(MOON_X, MOON_Y, MOON_R)
-  if b then screen.stroke() else screen.fill() end
+  screen.level(math.floor(1 + g * 14 + 0.5))
+  circle(MOON_X, MOON_Y, MOON_R - 1 + glow * 1.5)
+  screen.fill()
+  screen.level(b and 4 or math.floor(3 + g * 6))
+  circle(MOON_X, MOON_Y, MOON_R - 1 + glow * 1.5)
+  screen.stroke()
 end
 
 local function draw_water(b)
   local amp = surface_amp()
   -- body of water: one filled polygon under the surface
   screen.level(1)
-  screen.move(0, surface(hist_l, 0, amp))
-  for x = 1, W - 1 do screen.line(x, surface(hist_l, x, amp)) end
+  screen.move(0, surface(0, amp))
+  for x = 1, W - 1 do screen.line(x, surface(x, amp)) end
   screen.line(W, BOTTOM)
   screen.line(0, BOTTOM)
   screen.close()
   screen.fill()
 
-  -- moon reflection: broken dashes that sway with the field
-  local open = b and 0 or vis.open
+  -- moon reflection: broken dashes that sway with the field; the path of light on the water
+  -- gets longer and brighter as the gate opens, and disappears when it closes
+  local open = b and 0 or glow
   local rows = math.floor((BOTTOM - HORIZON - 4) / 3)
-  for row = 0, rows - 1 do
+  local lit = math.floor(open * rows + 0.5)
+  for row = 0, lit - 1 do
     local y = HORIZON + 4 + row * 3
     local fade = 1 - row / rows
-    local sway = (hist_l[(head + MOON_X - row * 3) % W + 1] or 0) * amp * 0.8
+    local sway = (surface(MOON_X - row * 3, amp) - HORIZON) * 0.8
       + math.sin(frame * 0.13 + row * 1.7) * (0.5 + open)
     local half = math.max(1, (MOON_R + 1) * fade + math.sin(frame * 0.07 + row) * 1.5)
-    local lvl = math.floor((2 + open * 9) * fade + 0.5)
+    local lvl = math.floor((1 + open ^ 0.6 * 12) * fade + 0.5)
     if lvl > 1 then
       screen.level(lvl)
       screen.move(MOON_X + sway - half, y)
@@ -172,18 +206,10 @@ local function draw_water(b)
     end
   end
 
-  -- second field (wide): a dim ghost surface
-  if wide() and not b then
-    screen.level(4)
-    screen.move(0, surface(hist_r, 0, amp) + 2)
-    for x = 1, W - 1 do screen.line(x, surface(hist_r, x, amp) + 2) end
-    screen.stroke()
-  end
-
   -- the surface itself
   screen.level(b and 5 or 13)
-  screen.move(0, surface(hist_l, 0, amp))
-  for x = 1, W - 1 do screen.line(x, surface(hist_l, x, amp)) end
+  screen.move(0, surface(0, amp))
+  for x = 1, W - 1 do screen.line(x, surface(x, amp)) end
   screen.stroke()
 
   if b then
@@ -266,7 +292,7 @@ function key(n, z)
     params:set('shallows_bypass', bypassed() and 0 or 1)
   elseif n == 3 and not bypassed() then
     params:set('shallows_kick', 1)
-    spawn_ripple(math.random(12, W - 12), 1)
+    spawn_ripple(HALF + math.random(-6, 6), 1)
   end
 end
 
@@ -280,7 +306,8 @@ local function start_polls()
     shallows_open = function(v) vis.open = v end,
     shallows_step = function(v)
       if last_step and math.abs(v - last_step) > 1e-4 and not bypassed() then
-        spawn_ripple(8 + (v + 1) * 0.5 * (W - 16), math.abs(v - last_step) * 0.5)
+        -- new steps land near 'now' (the center), nudged left/right by their value
+        spawn_ripple(HALF + v * 24, math.abs(v - last_step) * 0.5)
       end
       last_step = v
       vis.step = v
@@ -299,7 +326,7 @@ local function start_polls()
 end
 
 function init()
-  for i = 1, W do hist_l[i] = 0; hist_r[i] = 0 end
+  for i = 1, HALF do hist_l[i] = 0; hist_r[i] = 0 end
   for i = 1, 14 do
     local x, y
     repeat
