@@ -2,6 +2,8 @@
 
 A k-field modulator for norns. It runs audio from input to output through a short delay whose time is pushed around by **random steps at random intervals**. The result is a non-cyclical vibrato, chorus or flanger with an old-tape wobble. After the delay comes an **envelope-driven low pass gate** that follows your playing.
 
+![shallows display](shallows.png)
+
 It is an homage to the signal flow of the Fairfield Circuitry _Shallow Water_ (a BBD pedal), rebuilt in SuperCollider. It is not a circuit model and has no affiliation with Fairfield.
 
 ```txt
@@ -65,6 +67,7 @@ temper mutes the system **monitor** level while it runs, because the engine supp
   - _mono > wide_: sums L+R and feeds it to both sides, each with its own random field. One guitar (in either jack) comes out as a wide stereo chorus.
 
   In both mono modes, bypass sends the dry sum to both outputs. In _wide_ it passes L and R straight through.
+
 - **dry monitor:** _muted_ (default) or _system level_. The norns input monitor sends dry input straight to the outputs, beside the engine, so with it up even 100% wet still sounds dry. shallows mutes it while running and restores your MIX setting on exit.
 - **bypass** and **disturb the water**.
 
