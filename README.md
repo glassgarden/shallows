@@ -89,6 +89,8 @@ shallows is also an effect for the [fx mod](https://splines.cc/guides/fx/), so y
    - **insert**: processes the script's whole output. **dry/wet** appears, and works like MIX (full wet is vibrato, halfway is chorus).
    - **send a** / **send b**: processes only what the script sends to that bus. The return is added to the dry sound, so it's a chorus.
 
+For quick access, open **SYSTEM > MODS > SHALLOWS** (K3 on the mod's name) while a script runs. **E2** picks a control (SLOT, RATE, DAMP, DEPTH, LPG, MIX, VOLUME), **E3** changes it, **K3** disturbs the water, **K2** goes back. It edits the same params as the PARAMS group, so PSETs and MIDI mapping still work.
+
 The group has RATE, DAMP, DEPTH, LPG, VOLUME and the INSIDE controls (delay time, lpg adjust, input stage, bbd noise, field, disturb the water). There's no MIX or bypass: the slot's dry/wet and _none_ do those jobs. The LPG follows the level of what comes into the effect.
 
 The effect's settings are saved in the host script's PSETs, but they aren't restored when a script starts: each script load starts with the defaults and the slot at _none_.

@@ -26,6 +26,7 @@ lib/shallows_engine.lua    params (specs, formatters, actions → engine command
 lib/Engine_Shallows.sc     Engine_Shallows : CroneEngine; *kfield (the shared DSP); SynthDef \shallows_kfield; commands + polls
 lib/FxShallows.sc          the k-field as an fx mod effect (SynthDef \fxShallows), duck-typed: see "fx mod effect"
 lib/mod.lua                the fx mod effect's Lua side: the "fx shallows" param group in every script
+lib/mod_menu.lua           SYSTEM > MODS > SHALLOWS page for the effect (static knob panel)
 README.md                  user docs (controls, params, install)
 test/run_tests.sh          offline test suite (see Testing)
 test/*                     harness.lua, mod_harness.lua, fx.scd, frame.lua, raster.py, render.scd, analyze.py, lpg_sweep.scd,
@@ -86,6 +87,12 @@ effect for any script: insert, send a or send b. It works only with the fx mod i
 - Param IDs (stable): `fx_shallows` (group, 13), `fx_shallows_slot`, `fx_shallows_slot_drywet`,
   `fx_shallows_rate`, `_damp`, `_depth`, `_lpg`, `_volume`, `_time`, `_floor`, `_input`, `_noise`,
   `_stereo`, `_kick`. Specs and formatters come from `Shallows.specs`/`Shallows.fmt`.
+- **SYSTEM > MODS page** (`lib/mod_menu.lua`, registered even when fx is missing so it can say
+  why; "no script running" when the params don't exist). E1 belongs to the system menu, so it's
+  E2 select (SLOT, RATE, DAMP, DEPTH, LPG, MIX = the slot's dry/wet, VOLUME), E3 change, K2 back
+  (`mods.menu.exit`), K3 kick. It edits the real params. Static by design: the menu redraws only
+  on input, and the effect has no polls. The wave's depth/busyness follow DEPTH/RATE; MIX reads
+  "insert only" outside insert.
 - Not yet tried on hardware.
 
 ## Params (stable IDs: keep them for PSET/PMAP compatibility)
@@ -173,7 +180,8 @@ It does the following:
 5. fx mod effect, if an fx checkout exists (`FX_CHECKOUT`, default `../fx`, with remote `upstream`
    = sixolet/fx): `mod_harness.lua` runs `lib/mod.lua` against the real `fx/lib/fx.lua` (quiet
    when fx is disabled, 13 params, defaults sent before the slot, unit conversions, two script
-   loads). `fx.scd` compiles `FxShallows` beside the fork and the original framework and checks
+   loads) and drives the mods menu page (messages, E2/E3 sweeps, K2/K3), rendering
+   `menu_*.png` previews. `fx.scd` compiles `FxShallows` beside the fork and the original framework and checks
    registration, the nodes and groups for insert/send a/send b, `/set` and `/slot`, then
    NRT-renders `\fxShallows` (440 Hz, no NaN). The normal engine compile (no fx on the path)
    proves SuperCollider still compiles without the fx mod.

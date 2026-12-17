@@ -1,20 +1,25 @@
 -- shallows as an effect for the norns fx mod (https://github.com/sixolet/fx or the sonocircuit fork):
 -- puts the k-field on any script's output (insert) or on its send a / send b.
 -- Enable both "fx" and "shallows" in SYSTEM > MODS, then restart. The SuperCollider side is
--- lib/FxShallows.sc. The effect's params appear in every script, in the "fx shallows" group.
+-- lib/FxShallows.sc. The effect's params appear in every script, in the "fx shallows" group, and on
+-- the SYSTEM > MODS > SHALLOWS page (lib/mod_menu.lua).
 
 local mods = require 'core/mods'
 
 local NAME = mods.this_name -- the folder name, normally "shallows"
 local SUBPATH = '/fx_shallows' -- must match FxShallows.subPath
 
--- without the fx framework there's nothing to plug into: stay quiet rather than fail the mod load
+-- without the fx framework there's nothing to plug into: stay quiet rather than fail the mod load.
+-- The SYSTEM > MODS page (lib/mod_menu.lua) is registered either way, so it can say why.
+local unavailable
 if not util.file_exists(_path.code .. 'fx/lib/fx.lua') then
-  print(NAME .. ': fx mod not installed (dust/code/fx); the shallows effect is off')
-  return {}
+  unavailable = { 'needs the fx mod:', 'install it in dust/code/fx' }
+elseif not mods.is_enabled('fx') then
+  unavailable = { 'needs the fx mod:', 'enable fx, then restart' }
 end
-if not mods.is_enabled('fx') then
-  print(NAME .. ': fx mod not enabled (SYSTEM > MODS); the shallows effect is off')
+mods.menu.register(NAME, require(NAME .. '/lib/mod_menu')(unavailable))
+if unavailable then
+  print(NAME .. ': ' .. table.concat(unavailable, ' ') .. '; the shallows effect is off')
   return {}
 end
 

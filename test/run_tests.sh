@@ -13,7 +13,7 @@ OUT="$(mktemp -d -t shallows-test-XXXX)"
 echo "== output: $OUT"
 
 echo "== lua syntax"
-luac -p "$PROJ/shallows.lua" "$PROJ/lib/shallows_engine.lua" "$PROJ/lib/mod.lua"
+luac -p "$PROJ/shallows.lua" "$PROJ/lib/shallows_engine.lua" "$PROJ/lib/mod.lua" "$PROJ/lib/mod_menu.lua"
 
 echo "== norns core $TAG"
 mkdir -p "$OUT/core"
@@ -25,7 +25,11 @@ lua "$HERE/harness.lua" "$OUT/core" "$PROJ" "$OUT/data/" 2>&1 | grep -v "clobber
 FX="${FX_CHECKOUT:-$PROJ/../fx}"
 if [ -f "$FX/lib/fx.lua" ]; then
   echo "== fx mod effect: lib/mod.lua against $FX/lib/fx.lua"
-  lua "$HERE/mod_harness.lua" "$OUT/core" "$PROJ" "$FX"
+  lua "$HERE/mod_harness.lua" "$OUT/core" "$PROJ" "$FX" "$OUT"
+  if command -v uv >/dev/null; then
+    uv run -q --no-project --with pillow python -I "$HERE/raster.py" "$OUT" menu_nofx menu_noscript menu_slot menu_depth menu_mix
+    echo "   $OUT/{menu_nofx,menu_noscript,menu_slot,menu_depth,menu_mix}.png"
+  fi
 else
   echo "== fx mod effect: no fx checkout at $FX (set FX_CHECKOUT), skipped"
 fi

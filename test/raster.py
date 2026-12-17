@@ -29,10 +29,11 @@ def render(src, dst):
                 bb=[(x-r)*S,(y-r)*S,(x+r)*S,(y+r)*S]
                 d.ellipse(bb,fill=col()) if k=='fill' else d.ellipse(bb,outline=col(),width=S)
             path=[]; circles=[]; cur=None
-        elif k in('text','text_center'):
+        elif k in('text','text_center','text_right'):
             t=line.rstrip('\n').split('\t',1)[1] if len(p)>1 else ''
             x,y=cur; w=d.textlength(t,font=font)
             if k=='text_center': x=x-w/S/2
+            if k=='text_right': x=x-w/S
             d.text((x*S,(y-6)*S),t,fill=col(),font=font)
             cur=(x+w/S,y)  # show_text leaves the pen at the end of the text
     img.save(dst)

@@ -1,6 +1,6 @@
 -- lib/mod.lua (the fx mod effect) against the real norns paramset and the fx mod's lib/fx.lua.
--- usage: lua mod_harness.lua <norns core dir> <project dir> <fx mod checkout>
-local CORE, PROJ, FX = arg[1], arg[2], arg[3]
+-- usage: lua mod_harness.lua <norns core dir> <project dir> <fx mod checkout> [preview out dir]
+local CORE, PROJ, FX, OUT = arg[1], arg[2], arg[3], arg[4]
 math.pow = math.pow or function(a, b) return a ^ b end
 package.path = CORE .. '/lua/?.lua;' .. CORE .. '/lua/lib/?.lua;' .. CORE .. '/lua/core/?.lua;' .. package.path
 util = require 'lib/util'
@@ -20,11 +20,36 @@ local osc_out = {}
 osc = { send = function(to, path, args) osc_out[#osc_out + 1] = { path, args[1], args[2] } end }
 local hooks = {}
 local enabled = { fx = true }
+local menu, exited, redraws = nil, 0, 0
 package.loaded['core/mods'] = {
   this_name = 'shallows',
   is_enabled = function(n) return enabled[n] == true end,
   hook = { register = function(which, name, fn) hooks[which .. ':' .. name] = fn end },
+  menu = {
+    register = function(name, m) assert(name == 'shallows'); menu = m end,
+    redraw = function() redraws = redraws + 1; menu.redraw() end,
+    exit = function() exited = exited + 1 end,
+  },
 }
+
+-- screen: valid levels, no NaNs; logs the draw calls for raster.py when a preview is wanted
+local log, texts = nil, {}
+screen = setmetatable({
+  text_extents = function(t) return #tostring(t) * 4, 6 end,
+}, { __index = function(_, k) return function(...)
+  local a = { ... }
+  if k == 'level' then assert(math.type(a[1]) == 'integer' and a[1] >= 0 and a[1] <= 15, 'bad level ' .. tostring(a[1])) end
+  for _, v in ipairs(a) do if type(v) == 'number' then assert(v == v, 'NaN to screen.' .. k) end end
+  if k:find('^text') then texts[#texts + 1] = a[1] end
+  if log then local t = { k }; for _, v in ipairs(a) do t[#t + 1] = tostring(v) end; log:write(table.concat(t, '\t'), '\n') end
+end end })
+local function draw(name)
+  texts = {}
+  if OUT and name then log = io.open(OUT .. '/' .. name .. '.txt', 'w') end
+  menu.redraw()
+  if log then log:close(); log = nil end
+  return table.concat(texts, ' | ')
+end
 
 local function load_mod()
   package.loaded['shallows/lib/mod'] = nil
@@ -37,10 +62,16 @@ end
 enabled.fx = false
 load_mod()
 assert(next(hooks) == nil, 'hooks registered without the fx mod')
-print('OK quiet without the fx mod enabled')
+assert(menu, 'menu page not registered without the fx mod')
+assert(draw('menu_nofx'):find('enable fx'), 'menu should say fx is off')
+menu.enc(3, 1); menu.key(3, 1); menu.key(2, 1); assert(exited == 1, 'K2 should exit')
+print('OK quiet without the fx mod enabled; menu says why')
 
 enabled.fx = true
 load_mod()
+params = ParamSet.new() -- no script running yet
+assert(draw('menu_noscript'):find('no script'), 'menu should ask for a script')
+menu.enc(2, 1); menu.enc(3, 1); menu.key(3, 1)
 local post = hooks['script_post_init:fx shallows post init']
 assert(post, 'post init hook missing')
 assert('fx shallows post init' > '_fx mod post init', 'must run after the fx mod builds its groups')
@@ -93,5 +124,40 @@ for _, id in ipairs{ 'fx_shallows_rate', 'fx_shallows_damp', 'fx_shallows_depth'
   assert(type(params:string(id)) == 'string')
 end
 print('OK actions', params:string('fx_shallows_volume'), params:string('fx_shallows_time'), params:string('fx_shallows_stereo'))
+
+-- the SYSTEM > MODS page edits the same params
+params:set('fx_shallows_slot', 1)
+osc_out = {}
+local shown = draw()
+assert(shown:find('RATE') and shown:find('none'), 'panel: ' .. shown)
+menu.enc(2, -10) -- to SLOT
+for i = 1, 3 do menu.enc(3, 1) end
+assert(params:string('fx_shallows_slot') == 'insert', 'E3 on SLOT should reach insert')
+assert(osc_out[#osc_out][2] == 'insert')
+draw('menu_slot')
+menu.enc(2, 1) -- RATE
+local before = params:get('fx_shallows_rate')
+menu.enc(3, 5); assert(params:get('fx_shallows_rate') > before, 'E3 should raise rate')
+menu.enc(2, 4) -- MIX
+menu.enc(3, -10); assert(draw():find('MIX'))
+draw('menu_mix')
+menu.enc(2, 1); assert(draw():find('VOLUME'))
+menu.enc(2, 10); assert(draw():find('VOLUME'), 'E2 should stop at the last control')
+-- sweep every control both ways, drawing each step
+for i = 1, 7 do
+  menu.enc(2, -10); menu.enc(2, i - 1)
+  for d = 1, 200 do menu.enc(3, 1) end
+  for d = 1, 400 do menu.enc(3, -1) end
+end
+params:set('fx_shallows_slot', 2)
+menu.enc(2, -10); menu.enc(2, 5) -- MIX
+assert(draw():find('insert only'), 'MIX outside insert should say so')
+osc_out = {}
+menu.key(3, 1); menu.key(3, 0)
+assert(#osc_out == 1 and osc_out[1][2] == 't_kick', 'K3 should kick')
+params:set('fx_shallows_slot', 4); params:set('fx_shallows_depth', 0.8); params:set('fx_shallows_rate', 4)
+menu.enc(2, -10); menu.enc(2, 3)
+draw('menu_depth')
+print('OK mods menu: ' .. redraws .. ' redraws, ' .. draw())
 os.execute('rm -rf "' .. CODE .. '"')
 print('OK mod harness')
