@@ -46,8 +46,8 @@ The pedal's spec sheet: <https://cdn.shopify.com/s/files/1/0234/8231/files/KFM-s
 | Pseudo-random generator: random voltages at random intervals; RATE sets the interval range | `TDuty.kr(Dwhite(0.04, 2.0) / rate)` triggers `Demand.kr(Dwhite(-1, 1))`. Each channel has its own stream.                              |
 | Integrator/noise filter; DAMP sets the slope                                               | two cascaded `Lag.kr` (damp/2 each)                                                                                                     |
 | DEPTH (focused on subtle)                                                                  | sweep = `depth^1.5 * 20 ms`, added one-sided to the resting delay (`time`, default 8 ms)                                                |
-| Anti-aliasing + BBD delay line                                                             | 2×LPF 12 kHz → `DelayC` (max 0.1 s) → LPF that tracks the delay, `(1024 / (2·dt)) · 0.3`, clipped to 1.5–16 kHz                         |
-| BBD noise, revealed by LPG                                                                 | `PinkNoise` added after the delay, before the recovery filter (`noise` param)                                                           |
+| Anti-aliasing + BBD delay line                                                             | LPF 12 kHz → `DelayL` (max 0.1 s, delay time via `K2A`) → LPF that tracks the delay (control-rate cutoff), `(1024 / (2·dt)) · 0.3`, clipped to 1.5–16 kHz |
+| BBD noise, revealed by LPG                                                                 | one shared `OnePole.ar(WhiteNoise.ar, 0.9)` ×1.33 (≈ pink, same level as the old `PinkNoise`) added after the delay, before the recovery filter (`noise` param) |
 | Envelope follower → VC low pass (recovery filter), LPG amount                              | `Amplitude.kr` → dB window −54..−6 dBFS → 0..1, × `sqrt(lpg)`·1.3, clipped → `open`. Cutoff = `floor·(18000/floor)^open`; RLPF+LPF; plus a mild VCA `open → 0.55..1` |
 | LPG adjust trimpot                                                                         | `floor` (param "lpg adjust", default 500 Hz)                                                                                            |
 | BOOST/PAD jumpers                                                                          | "input stage" option: −6 / 0 / +6 dB into a `tanh` soft clip                                                                            |
@@ -157,7 +157,8 @@ PSETs are never auto-loaded. Renaming a param ID orphans its saved session value
 4. **LPG range.** The old `envN(−60..0 dB)·lpg·2` mapping sat in the muffled zone for the first
    quarter and pinned the filter open above ~70% (the user felt both halves were dead). It's now
    `envW(−54..−6 dB)·sqrt(lpg)·1.3`. `test/lpg_sweep.scd` checks that the centroid rises at every
-   step: 303/678/992/1461/1926/2332 Hz at lpg 0/.1/.25/.5/.75/1 with a −18 dBFS saw.
+   step: 303/678/993/1470/1952/2403 Hz at lpg 0/.1/.25/.5/.75/1 with a −18 dBFS saw (before the
+   CPU pass, lesson 10: 303/678/992/1461/1926/2332).
 5. **Depth was too subtle** at the old curve (`depth²·12 ms`, default 0.35, about 8 cents). It's now
    `depth^1.5·20 ms`, default 0.5, giving about ±40–50 cents peaks with the default damp.
 6. **Never ship a `.sc` stub** in this folder: norns compiles every `.sc` under `dust/code`, so a
@@ -168,6 +169,16 @@ PSETs are never auto-loaded. Renaming a param ID orphans its saved session value
    is true only after an enable plus a restart. Guide: https://splines.cc/guides/fx/
 9. **Never name an optional class in a `.sc` here.** `lib/FxShallows.sc` compiles on every norns
    that has shallows, fx mod or not: look classes up with `\Name.asClass` (see "fx mod effect").
+10. **CPU (Pi 3B).** With nothing in the rack, scsynth already reports ~15.5% (the vehka/fx rack
+   and norns); shallows in an insert added ~4–5 points. An NRT benchmark (16 instances × 120 s,
+   scsynth -N, time over a passthrough) cut the k-field from 7.38 s to 4.87 s (−34%) by:
+   `PinkNoise` ×2 → one shared `OnePole.ar(WhiteNoise.ar, 0.9)` (pink-ish within ~3 dB over
+   100 Hz–8 kHz; ×1.33 matches the old hiss level through the recovery filters, −2.4..+0.9 dB
+   across gate states); `DelayC` → `DelayL`; `Lag.ar(K2A.ar(dt))` → `K2A.ar(dt)` (K2A already
+   ramps linearly); the delay-tracking LPF's cutoff at control rate (an audio-rate cutoff
+   recomputes the filter per sample); one 12 kHz pre-delay LPF instead of two. Left alone, each
+   0.4–0.9 s and part of the sound: tanh input stage, Amplitude, DelayL, the RLPF+LPF recovery.
+   Not yet measured on the device after the change.
 
 ## Testing
 
