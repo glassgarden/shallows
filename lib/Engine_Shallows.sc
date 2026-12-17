@@ -87,26 +87,17 @@ Engine_Shallows : CroneEngine {
 		var modR = (fields[0][0] * (1 - indep)) + (fields[1][0] * indep);
 		var mods = [modL, modR];
 
-		// hiss: one source for both lines (the pedal is mono). White through a one-pole is within
-		// ~3 dB of pink over 100 Hz-8 kHz at a fraction of PinkNoise's cost; x1.33 matches the old
-		// level through the recovery filters
-		var hiss = OnePole.ar(WhiteNoise.ar, 0.9) * (noise.lag(0.1).squared * 0.004 * 1.33);
-
 		var opens = Array.newClear(2);
 		var chans = 2.collect { arg i;
 			var src = srcs[i];
 			var dt = (timeK + (depthS * (mods[i] * 0.5 + 0.5))).clip(0.0005, 0.09);
-			// K2A ramps linearly between control blocks: a smooth delay time, no zipper
-			var dtA = K2A.ar(dt);
-			// BBD bandwidth follows its clock: longer delay, darker line. Control rate: it only
-			// follows the (slow) delay time, and an audio-rate cutoff recomputes the filter per sample.
-			var aa = ((1024 / (2 * dt)) * 0.3).clip(1500, 16000);
-			// CPU (Pi 3, AGENTS.md lesson 10): one anti-alias pole pair, and linear interpolation
-			// (the recovery filters right after take the top octave anyway)
-			var line = DelayL.ar(LPF.ar(src, 12000), 0.1, dtA);
+			var dtA = Lag.ar(K2A.ar(dt), 0.002);
+			// BBD bandwidth follows its clock: longer delay, darker line
+			var aa = ((1024 / (2 * dtA)) * 0.3).clip(1500, 16000);
+			var line = DelayC.ar(LPF.ar(LPF.ar(src, 12000), 12000), 0.1, dtA);
 			var wet, env, envN, open, cutoff;
 			line = LPF.ar(line, aa);
-			line = line + hiss;
+			line = line + PinkNoise.ar(noise.lag(0.1).squared * 0.004);
 			// envelope follower drives the recovery filter / gate
 			env = Amplitude.kr(src, 0.004, 0.18);
 			// envelope over the playing range: -54 dBFS -> 0, -6 dBFS -> 1
