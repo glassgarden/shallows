@@ -8,6 +8,8 @@ tab = require 'lib/tabutil'
 controlspec = require 'core/controlspec'
 _menu = { binarystates = { triggered = {}, on = {} }, rebuild_params = function() end }
 norns = { state = { data = '/tmp/' }, pmap = { data = {} } }
+local now = 1000 -- seconds, for util.time()
+_norns = { get_time = function() return math.floor(now), 0 end }
 local ParamSet = require 'core/paramset'
 
 -- dust/code layout: <code>/shallows (this project) and <code>/fx
@@ -133,7 +135,9 @@ assert(shown:find('RATE') and shown:find('none'), 'panel: ' .. shown)
 menu.enc(2, -10) -- to SLOT
 for i = 1, 3 do menu.enc(3, 1) end
 assert(params:string('fx_shallows_slot') == 'insert', 'E3 on SLOT should reach insert')
-assert(osc_out[#osc_out][2] == 'insert')
+local last_slot
+for _, m in ipairs(osc_out) do if m[1] == '/fx_shallows/slot' then last_slot = m[2] end end
+assert(last_slot == 'insert', 'slot insert not sent')
 draw('menu_slot')
 menu.enc(2, 1) -- RATE
 local before = params:get('fx_shallows_rate')
@@ -154,10 +158,52 @@ menu.enc(2, -10); menu.enc(2, 5) -- MIX
 assert(draw():find('insert only'), 'MIX outside insert should say so')
 osc_out = {}
 menu.key(3, 1); menu.key(3, 0)
-assert(#osc_out == 1 and osc_out[1][2] == 't_kick', 'K3 should kick')
+local kicks = 0
+for _, m in ipairs(osc_out) do if m[1] == '/fx_shallows/set' then kicks = kicks + 1; assert(m[2] == 't_kick') end end
+assert(kicks == 1, 'K3 should kick once')
 params:set('fx_shallows_slot', 4); params:set('fx_shallows_depth', 0.8); params:set('fx_shallows_rate', 4)
 menu.enc(2, -10); menu.enc(2, 3)
 draw('menu_depth')
+
+-- watching: the page asks for readings while it's open, and each reading moves the pool
+local function sent(path, v)
+  local n = 0
+  for _, m in ipairs(osc_out) do if m[1] == path and (v == nil or m[2] == v) then n = n + 1 end end
+  return n
+end
+local script_osc = {}
+osc.event = function(path) script_osc[#script_osc + 1] = path end
+local script_handler = osc.event
+osc_out = {}
+menu.init()
+assert(sent('/fx_shallows/watch', 1) == 1, 'init should ask SC to watch')
+assert(osc.event ~= script_handler, 'page not listening')
+assert(draw():find('...', 1, true), 'no readings yet: the pool should say so')
+local r0 = redraws
+local step = 0
+for i = 1, 240 do
+  if i % 25 == 0 then step = math.sin(i) end
+  osc.event('/fx_shallows/field', { math.sin(i * 0.05), math.cos(i * 0.05), step, (i % 30) / 30 })
+  if i % 9 == 0 then osc.event('/script/thing', { i }) end
+  if i == 200 then draw('menu_live') end
+end
+assert(redraws - r0 == 240, 'each reading should redraw: ' .. (redraws - r0))
+assert(#script_osc == 26, 'the script should still get its own OSC: ' .. #script_osc)
+assert(sent('/fx_shallows/watch', 1) == 1 + 240 // 30, 'lease renewals: ' .. sent('/fx_shallows/watch', 1))
+assert(not draw():find('...', 1, true), 'live pool should not wait')
+now = now + 1 -- readings stop
+params:set('fx_shallows_slot', 1)
+assert(draw():find('pick a slot'), 'no slot: the pool should say so')
+draw('menu_noslot')
+params:set('fx_shallows_slot', 4)
+osc_out = {}
+menu.deinit()
+assert(sent('/fx_shallows/watch', 0) == 1, 'deinit should stop watching')
+assert(osc.event == script_handler, "deinit should give the script back its osc.event")
+menu.init(); params = ParamSet.new(); osc_out = {}
+menu.deinit() -- the script went away meanwhile: still stop watching
+assert(sent('/fx_shallows/watch', 0) == 1 and osc.event == script_handler, 'deinit without a script')
+print('OK watching: 240 readings, ' .. (1 + 240 // 30) .. ' leases, the script keeps its OSC')
 print('OK mods menu: ' .. redraws .. ' redraws, ' .. draw())
 os.execute('rm -rf "' .. CODE .. '"')
 print('OK mod harness')

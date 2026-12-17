@@ -26,7 +26,7 @@ lib/shallows_engine.lua    params (specs, formatters, actions → engine command
 lib/Engine_Shallows.sc     Engine_Shallows : CroneEngine; *kfield (the shared DSP); SynthDef \shallows_kfield; commands + polls
 lib/FxShallows.sc          the k-field as an fx mod effect (SynthDef \fxShallows), duck-typed: see "fx mod effect"
 lib/mod.lua                the fx mod effect's Lua side: the "fx shallows" param group in every script
-lib/mod_menu.lua           SYSTEM > MODS > SHALLOWS page for the effect (static knob panel)
+lib/mod_menu.lua           SYSTEM > MODS > SHALLOWS page for the effect (live pool + knob panel)
 README.md                  user docs (controls, params, install)
 test/run_tests.sh          offline test suite (see Testing)
 test/*                     harness.lua, mod_harness.lua, fx.scd, frame.lua, raster.py, render.scd, analyze.py, lpg_sweep.scd,
@@ -104,10 +104,22 @@ effect for any script: insert, send a or send b. It works only with the fx mod i
 - **SYSTEM > MODS page** (`lib/mod_menu.lua`, registered even when fx is missing so it can say
   why; "no script running" when the params don't exist). E1 belongs to the system menu, so it's
   E2 select (SLOT, RATE, DAMP, DEPTH, LPG, MIX = the slot's dry/wet, VOLUME), E3 change, K2 back
-  (`mods.menu.exit`), K3 kick. It edits the real params. Static by design: the menu redraws only
-  on input, and the effect has no polls. The wave's depth/busyness follow DEPTH/RATE; MIX reads
-  "insert only" outside insert.
-- Not yet tried on hardware.
+  (`mods.menu.exit`), K3 kick. It edits the real params. MIX reads "insert only" outside insert.
+  The pool is the script's screen in small (tide = modL, a ripple per new step, moon = gate,
+  reflection), fed by **watching**, below. It says "pick a slot" / "do not dive" (the rack's
+  bypass) / "..." (no readings yet: SC not restarted after an update?) when still.
+- **Watching** (all three frameworks). The page's `init` sends `/fx_shallows/watch 1` to sclang
+  (and again every 30 readings and on every input), `deinit` sends 0. `FxShallows.watch` sets the
+  `\watch` control on the unit the params drive (the rack's `\shallows`, not its copies; or the v1
+  plugin, stored so a new slot starts watched). `FxShallows.watched` wraps the field:
+  `SendReply.kr(Impulse.kr(30) * (\watch > 0), '/fxShallows', [modL, modR, step, open])`; an
+  `OSCdef` (permanent, made at `StartUp`) forwards it to matron (port 10111) as
+  `/fx_shallows/field`. A lease of `leaseTime` = 5 s: a reading after it lapsed switches watching
+  off instead, so a matron restart with the page open can't leave OSC flowing into other scripts.
+  Lua chains `osc.event` like the rack's own page (keeps the script's handler, restores it on
+  `deinit`). No metro/clock: a script's cleanup frees them all; the readings pace the redraws.
+  A bypassed rack unit is paused, so it sends nothing.
+- Effect and page tried on hardware (rack); watching not yet.
 
 ## Params (stable IDs: keep them for PSET/PMAP compatibility)
 
@@ -200,17 +212,22 @@ It does the following:
 5. fx mod effect, if an fx checkout exists (`FX_CHECKOUT`, default `../fx`, with remote `upstream`
    = sixolet/fx): `mod_harness.lua` runs `lib/mod.lua` against the real `fx/lib/fx.lua` (quiet
    when fx is disabled, 13 params, defaults sent before the slot, unit conversions, two script
-   loads) and drives the mods menu page (messages, E2/E3 sweeps, K2/K3), rendering
-   `menu_*.png` previews. `fx.scd` compiles `FxShallows` beside the fork and the original framework and checks
-   registration, the nodes and groups for insert/send a/send b, `/set` and `/slot`, then
+   loads) and drives the mods menu page (messages, E2/E3 sweeps, K2/K3; watching: 240 fake
+   readings redraw it, the lease is renewed, the script's `osc.event` still gets its messages and
+   is restored on deinit), rendering `menu_*.png` previews (`menu_live`, `menu_noslot`, ...). `fx.scd` compiles `FxShallows` beside the fork and the original framework and checks
+   registration, the nodes and groups for insert/send a/send b, `/set` and `/slot`, watching
+   (the def has the SendReply, a reading is forwarded, a stale lease stops it), then
    NRT-renders `\fxShallows` (440 Hz, no NaN). The normal engine compile (no fx on the path)
    proves SuperCollider still compiles without the fx mod.
 6. vehka/fx rack, only with `FX_RACK=<checkout of vehka/fx v2>`: `mod_rack_harness.lua` runs the
    rack's own `core.add_params` on our declaration (all `fx_shallows_*` IDs, `/fx/set` keys, the
-   menu page placing the unit and editing `fx_shallows_mix`); `fx_rack.scd` checks the native unit
-   (no legacy twin), builds `fxu_shallows` and renders it in place on bus 0 (volume_db −6 at 2 s
+   menu page placing the unit and editing `fx_shallows_mix`, watching, bypass); `fx_rack.scd`
+   checks the native unit (no legacy twin), watching on the unit, builds `fxu_shallows` and renders it in place on bus 0 (volume_db −6 at 2 s
    halves the RMS, 0.120 → 0.061). The device's copy can be fetched with
    `scp -r we@<norns>:dust/code/fx/lib <dir>/` (it has local edits on top of `v2`).
+   SendReply can't fire in NRT; a real-time check (done once, not in the suite): `jackd -r -d
+   dummy -r 48000 -p 64`, boot a server, `/d_load` a def wrapping `FxShallows.watched`, set
+   `\watch` 1: ~30 readings/s, `open` follows the pulses, nothing after the lease lapses.
 
 Environment notes:
 

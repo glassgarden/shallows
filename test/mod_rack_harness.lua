@@ -22,7 +22,10 @@ osc = { send = function(to, path, args) osc_out[#osc_out + 1] = { path, table.un
 clock = { run = function() return 1 end, cancel = function() end, get_tempo = function() return 120 end }
 audio = setmetatable({}, { __index = function() return function() end end })
 softcut = setmetatable({}, { __index = function() return function() end end })
-screen = setmetatable({ text_extents = function(t) return #tostring(t) * 4, 6 end },
+_norns = { get_time = function() return 1000, 0 end }
+local texts = {}
+screen = setmetatable({ text_extents = function(t) return #tostring(t) * 4, 6 end,
+  text_center = function(t) texts[#texts + 1] = t end },
   { __index = function() return function() end end })
 local menu
 package.loaded['core/mods'] = {
@@ -88,5 +91,18 @@ for i = 1, 7 do
 end
 menu.key(3, 1)
 print('OK mods menu on the rack: slot places the unit, MIX is fx_shallows_mix')
+
+-- watching on the rack: the same /fx_shallows/watch (FxShallows finds the \shallows unit), and the
+-- rack's bypass stills the pool
+osc_out = {}
+menu.init()
+assert(osc_out[#osc_out][1] == '/fx_shallows/watch' and osc_out[#osc_out][2] == 1, 'init should watch')
+osc.event('/fx_shallows/field', { 0.5, -0.2, 0.3, 0.8 })
+params:set('fx_shallows_slot', 4); params:set('fx_shallows_bypass', 1)
+texts = {}; menu.redraw()
+assert(table.concat(texts, ' '):find('do not dive'), 'bypassed: ' .. table.concat(texts, ' '))
+menu.deinit()
+assert(osc_out[#osc_out][1] == '/fx_shallows/watch' and osc_out[#osc_out][2] == 0, 'deinit should stop watching')
+print('OK watching on the rack; bypass says do not dive')
 os.execute('rm -rf "' .. CODE .. '" "' .. DATA .. '"')
 print('OK rack harness')

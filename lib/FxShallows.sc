@@ -13,9 +13,17 @@
 //
 // The effect is always full wet (mix 1, no bypass): the fx mod's insert dry/wet does the mixing,
 // and a send's return is added to the dry signal already on the main bus.
+//
+// Watching (all frameworks): the SYSTEM > MODS page (lib/mod_menu.lua) sends /fx_shallows/watch 1
+// while it's open, and renews it every second. The effect's synth then sends its field 30 times a
+// second (SendReply '/fxShallows'), and sclang passes it to matron as
+// /fx_shallows/field modL modR step open. A lease that isn't renewed for LEASE seconds (matron
+// restarted with the page open) switches watching off, so other scripts don't get our OSC.
 
 FxShallows {
-	classvar setup;
+	classvar setup, v1, lease;
+	classvar <>matron; // where the field goes: matron, or a test's own address
+	classvar <>leaseTime = 5; // seconds; the page renews every second
 	var <syn, <slot, <params, <replacer, <drywet;
 
 	*new {
@@ -31,6 +39,13 @@ FxShallows {
 
 	*initClass {
 		var rack = \FxUnit.asClass;
+		lease = -inf;
+		leaseTime = 5;
+		StartUp.add {
+			OSCdef(\fxShallowsWatch, { arg msg; this.watch(msg[1].asInteger > 0) }, '/fx_shallows/watch')
+				.permanent_(true);
+			OSCdef(\fxShallowsField, { arg msg; this.forward(msg) }, '/fxShallows').permanent_(true);
+		};
 		// vehka/fx (the rack): a native unit. Its FxSetup is a v1 shim; don't register there too.
 		if(rack.notNil) {
 			Class.initClassTree(rack);
@@ -42,7 +57,8 @@ FxShallows {
 		if(setup.notNil) {
 			// FxSetup.initClass resets its plugin list, so it must run before we register
 			Class.initClassTree(setup);
-			setup.register(this.new);
+			v1 = this.new;
+			setup.register(v1);
 		};
 	}
 
@@ -55,7 +71,35 @@ FxShallows {
 			input: Select.kr((\input_i.kr(2) - 1).clip(0, 2), [-6, 0, 6]),
 			stereo: (\stereo_i.kr(2) - 1).clip(0, 2)
 		);
-		^Engine_Shallows.kfield(in[0], in[1], 1, 0, ctl)[\out]
+		^this.watched(Engine_Shallows.kfield(in[0], in[1], 1, 0, ctl))
+	}
+
+	// the field's out, and its state for the mods page while \watch is on (see the top)
+	*watched { arg field;
+		SendReply.kr(Impulse.kr(30) * (\watch.kr(0) > 0), '/fxShallows',
+			[field[\modL], field[\modR], field[\step], field[\open]]);
+		^field[\out]
+	}
+
+	// the unit the params control: the rack's \shallows (not its copies), or the v1 plugin
+	*watch { arg on;
+		var unit = \FxUnit.asClass !? { arg u; u.find(\shallows) } ? v1;
+		lease = if(on) { Main.elapsedTime } { -inf };
+		unit !? { unit.set(\watch, on.binaryValue) };
+	}
+
+	*forward { arg msg;
+		if(Main.elapsedTime - lease < leaseTime) {
+			(matron ?? { NetAddr("127.0.0.1", 10111) }).sendMsg('/fx_shallows/field', *msg.drop(3));
+		} {
+			this.watch(false);
+		};
+	}
+
+	set { arg key, value;
+		// a kick is a one-off: don't store it, or every new slot would start with one
+		if(key != \t_kick) { params[key] = value };
+		if(syn.notNil) { syn.set(key, value) };
 	}
 
 	subPath { ^"/fx_shallows" }
@@ -64,7 +108,7 @@ FxShallows {
 	addSynthdefs {
 		SynthDef(\fxShallows, { arg inBus, outBus;
 			var in = In.ar(inBus, 2);
-			Out.ar(outBus, Engine_Shallows.kfield(in[0], in[1], 1, 0)[\out]);
+			Out.ar(outBus, FxShallows.watched(Engine_Shallows.kfield(in[0], in[1], 1, 0)));
 		}).add;
 	}
 
@@ -121,9 +165,7 @@ FxShallows {
 				drywet = value;
 				if(replacer.notNil) { replacer.set(\drywet, value) };
 			} {
-				// a kick is a one-off: don't store it, or every new slot would start with one
-				if(key != \t_kick) { params[key] = value };
-				if(syn.notNil) { syn.set(key, value) };
+				this.set(key, value);
 			};
 		}, this.subPath ++ "/set");
 	}

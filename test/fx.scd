@@ -7,7 +7,7 @@ var dir = thisProcess.argv[0];
 var variant = thisProcess.argv[1] ? "fork";
 var fails = 0;
 var check = { arg what, ok; ("% %".format(if(ok) { "OK  " } { "FAIL" }, what)).postln; if(ok.not) { fails = fails + 1 } };
-var fx, def, src, score, opts;
+var fx, def, src, score, opts, got;
 
 fork {
 	// the fork has no getter for the plugin list
@@ -38,9 +38,27 @@ fork {
 	check.("/set doesn't store a kick", fx.params[\t_kick].isNil);
 	check.("/slot none frees the effect", fx.syn.isNil and: { fx.slot == \none });
 
+	// watching (see FxShallows.sc), with ourselves as matron
+	FxShallows.matron = NetAddr.localAddr;
+	OSCFunc({ arg msg; got = msg }, '/fx_shallows/field');
+	NetAddr.localAddr.sendMsg("/fx_shallows/watch", 1);
+	0.2.wait;
+	check.("watch 1 stored for the next slot", fx.params[\watch] == 1);
+	NetAddr.localAddr.sendMsg('/fxShallows', 1001, -1, 0.1, -0.2, 0.3, 0.4);
+	0.2.wait;
+	check.("a reading reaches matron as /fx_shallows/field", got.notNil and: { got.drop(1).collect(_.round(0.001)) == [0.1, -0.2, 0.3, 0.4] });
+	FxShallows.leaseTime = 0.3;
+	0.5.wait;
+	got = nil;
+	NetAddr.localAddr.sendMsg('/fxShallows', 1001, -1, 0.1, -0.2, 0.3, 0.4);
+	0.2.wait;
+	check.("a stale lease stops forwarding and watching", got.isNil and: { fx.params[\watch] == 0 });
+
 	// the effect alone, full wet, on a pulsed 440 Hz tone
 	def = SynthDescLib.global[\fxShallows].def;
 	check.("synthdef \\fxShallows added", def.notNil);
+	check.("it reports while watched (SendReply, \\watch)", def.children.any { arg u; u.isKindOf(SendReply) }
+		and: { def.allControlNames.any { arg c; c.name == \watch } });
 	src = SynthDef(\src, { arg out = 4;
 		var env = Decay2.ar(Impulse.ar(1.0), 0.01, 0.8);
 		var sig = SinOsc.ar(440) * (0.15 + (env * 0.35));

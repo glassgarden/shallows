@@ -28,8 +28,8 @@ if [ -f "$FX/lib/fx.lua" ]; then
   echo "== fx mod effect: lib/mod.lua against $FX/lib/fx.lua"
   lua "$HERE/mod_harness.lua" "$OUT/core" "$PROJ" "$FX" "$OUT"
   if command -v uv >/dev/null; then
-    uv run -q --no-project --with pillow python -I "$HERE/raster.py" "$OUT" menu_nofx menu_noscript menu_slot menu_depth menu_mix
-    echo "   $OUT/{menu_nofx,menu_noscript,menu_slot,menu_depth,menu_mix}.png"
+    uv run -q --no-project --with pillow python -I "$HERE/raster.py" "$OUT" menu_nofx menu_noscript menu_slot menu_depth menu_mix menu_live menu_noslot
+    echo "   $OUT/{menu_nofx,menu_noscript,menu_slot,menu_depth,menu_mix,menu_live,menu_noslot}.png"
   fi
 else
   echo "== fx mod effect: no fx checkout at $FX (set FX_CHECKOUT), skipped"
