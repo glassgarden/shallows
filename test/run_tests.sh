@@ -13,7 +13,7 @@ OUT="$(mktemp -d -t shallows-test-XXXX)"
 echo "== output: $OUT"
 
 echo "== lua syntax"
-luac -p "$PROJ/shallows.lua" "$PROJ/lib/shallows_engine.lua"
+luac -p "$PROJ/shallows.lua" "$PROJ/lib/shallows_engine.lua" "$PROJ/lib/mod.lua"
 
 echo "== norns core $TAG"
 mkdir -p "$OUT/core"
@@ -21,6 +21,14 @@ git -C "$NORNS" archive "$TAG" lua | tar -x -C "$OUT/core"
 
 echo "== lua harness (params, actions, enc/key, animation clock, monitor mute/restore)"
 lua "$HERE/harness.lua" "$OUT/core" "$PROJ" "$OUT/data/" 2>&1 | grep -v "clobber\|maintainer\|collision\|^!!!" || true
+
+FX="${FX_CHECKOUT:-$PROJ/../fx}"
+if [ -f "$FX/lib/fx.lua" ]; then
+  echo "== fx mod effect: lib/mod.lua against $FX/lib/fx.lua"
+  lua "$HERE/mod_harness.lua" "$OUT/core" "$PROJ" "$FX"
+else
+  echo "== fx mod effect: no fx checkout at $FX (set FX_CHECKOUT), skipped"
+fi
 
 if command -v uv >/dev/null; then
   echo "== screen preview"
@@ -51,6 +59,25 @@ YAML
       uv run -q --no-project --with numpy --with soundfile python -I "$HERE/analyze.py" "$OUT/$3"
     fi
   done
+  # fx mod effect: compiled beside each fx framework variant (needs a checkout of the fx mod with
+  # remote "upstream" = sixolet/fx; the default branch is the sonocircuit-style fork)
+  if [ -d "$FX/lib" ]; then
+    mkdir -p "$OUT/fx_fork" "$OUT/fx_original"
+    cp "$FX"/lib/*.sc "$OUT/fx_fork/"
+    git -C "$FX" archive upstream/main lib 2>/dev/null | tar -x -C "$OUT/fx_original" --strip-components=1 || true
+    for v in fork original; do
+      ls "$OUT/fx_$v"/*.sc >/dev/null 2>&1 || { echo "-- fx $v: no sources, skipped"; continue; }
+      echo "-- fx mod effect, $v framework"
+      sed "s|excludePaths|  - $OUT/fx_$v\nexcludePaths|" "$OUT/lang.yaml" > "$OUT/lang_fx_$v.yaml"
+      mkdir -p "$OUT/fx_$v/out"
+      (cd "$OUT" && timeout 120 sclang -l "$OUT/lang_fx_$v.yaml" "$HERE/fx.scd" "$OUT/fx_$v/out" "$v" > "$OUT/render-fx-$v.log" 2>&1) || true
+      grep "^OK\|^FAIL\|CHECKS" "$OUT/render-fx-$v.log" || { echo "fx render failed, see $OUT/render-fx-$v.log"; exit 1; }
+      grep -q "CHECKS PASSED" "$OUT/render-fx-$v.log" || exit 1
+      if command -v uv >/dev/null; then
+        uv run -q --no-project --with numpy --with soundfile python -I -W ignore "$HERE/analyze.py" "$OUT/fx_$v/out/fx.wav" | grep -v "^ch \|nan.*nan"
+      fi
+    done
+  fi
   echo "-- lpg sweep (110 Hz saw at -18 dBFS, wet, no modulation): centroid should rise at every step"
   (cd "$OUT" && timeout 120 sclang -l "$OUT/lang.yaml" "$HERE/lpg_sweep.scd" "$OUT" > "$OUT/render-lpg.log" 2>&1) || true
   grep -q "RENDER DONE" "$OUT/render-lpg.log" || { echo "lpg render failed, see $OUT/render-lpg.log"; exit 1; }

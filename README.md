@@ -25,7 +25,7 @@ or manually install by copying the repository to your `dust/code` folder.
 1. Run **SYSTEM > RESTART** once, so SuperCollider compiles `lib/Engine_Shallows.sc`.
 2. Select `shallows` from the script list.
 
-temper mutes the system **monitor** level while it runs, because the engine supplies the dry signal itself (for MIX and DRY KILL). Your previous monitor level comes back when you leave the script.
+shallows mutes the system **monitor** level while it runs, because the engine supplies the dry signal itself (for MIX and bypass). Your previous monitor level comes back when you leave the script.
 
 ## Controls
 
@@ -78,6 +78,22 @@ temper mutes the system **monitor** level while it runs, because the engine supp
 Effects in the fx mod's _insert_ slots work with no setup: they process shallows' whole output.
 
 Your settings are saved when you leave the script (or put norns to sleep) and restored the next time you load it, so you pick up where you left off. Bypass always starts off. This session file is separate from your presets: save and load PSETs from PARAMS as usual. Every param can be MIDI-mapped with PMAP.
+
+## As an effect in other scripts
+
+shallows is also an effect for the [fx mod](https://splines.cc/guides/fx/), so you can put the k-field on any script that uses a SuperCollider engine (or nb voices).
+
+1. Install the fx mod (sixolet's original or the sonocircuit fork) in `dust/code/fx`.
+2. In **SYSTEM > MODS**, enable **fx** and **shallows**, then **SYSTEM > RESTART**.
+3. Load any script. In PARAMS, open the **fx shallows** group and set **slot**:
+   - **insert**: processes the script's whole output. **dry/wet** appears, and works like MIX (full wet is vibrato, halfway is chorus).
+   - **send a** / **send b**: processes only what the script sends to that bus. The return is added to the dry sound, so it's a chorus.
+
+The group has RATE, DAMP, DEPTH, LPG, VOLUME and the INSIDE controls (delay time, lpg adjust, input stage, bbd noise, field, disturb the water). There's no MIX or bypass: the slot's dry/wet and _none_ do those jobs. The LPG follows the level of what comes into the effect.
+
+The effect's settings are saved in the host script's PSETs, but they aren't restored when a script starts: each script load starts with the defaults and the slot at _none_.
+
+Without the fx mod, nothing changes: the shallows script works as before and the mod stays off.
 
 ## Install
 

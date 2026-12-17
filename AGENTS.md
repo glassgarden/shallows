@@ -23,10 +23,12 @@ only in the README credit.
 ```
 shallows.lua               entry: UI, enc/key, polls, animation clock, cleanup
 lib/shallows_engine.lua    params (specs, formatters, actions → engine commands), panel table, monitor helpers
-lib/Engine_Shallows.sc     Engine_Shallows : CroneEngine; SynthDef \shallows_kfield; commands + polls
+lib/Engine_Shallows.sc     Engine_Shallows : CroneEngine; *kfield (the shared DSP); SynthDef \shallows_kfield; commands + polls
+lib/FxShallows.sc          the k-field as an fx mod effect (SynthDef \fxShallows), duck-typed: see "fx mod effect"
+lib/mod.lua                the fx mod effect's Lua side: the "fx shallows" param group in every script
 README.md                  user docs (controls, params, install)
 test/run_tests.sh          offline test suite (see Testing)
-test/*                     harness.lua, frame.lua, raster.py, render.scd, analyze.py, lpg_sweep.scd,
+test/*                     harness.lua, mod_harness.lua, fx.scd, frame.lua, raster.py, render.scd, analyze.py, lpg_sweep.scd,
                            lpg_analyze.py, CroneEngineStub.sc.stub
 ```
 
@@ -55,6 +57,36 @@ The pedal's spec sheet: <https://cdn.shopify.com/s/files/1/0234/8231/files/KFM-s
 
 Engine polls (Lua polls them at 30 Hz): `shallows_mod_l`, `shallows_mod_r` (the integrated modulation, −1..1),
 `shallows_step` (the latest random target), `shallows_open` (filter openness, 0..1).
+
+## fx mod effect
+
+The same folder is also a mod (SYSTEM > MODS > shallows) that adds the k-field to the fx mod as an
+effect for any script: insert, send a or send b. It works only with the fx mod installed in
+`dust/code/fx` and enabled; otherwise `lib/mod.lua` prints a line and returns early.
+
+- **DSP is shared:** `Engine_Shallows.kfield(rawL, rawR, mix, bypass)` builds the whole field with
+  NamedControls and returns `(out:, modL:, modR:, step:, open:)`. The engine SynthDef passes lagged
+  `mix`/`bypass` controls; `\fxShallows` passes `1, 0` (full wet, no bypass). Change the sound there,
+  once.
+- **No FxBase subclass.** norns compiles every `.sc` under `dust/code`, enabled or not, so naming
+  `FxBase`/`FxSetup` would break SuperCollider for every script user without the fx mod.
+  `FxShallows` is a plain class: `*initClass` looks up `\FxSetup.asClass`, runs its initClass first
+  (it resets the plugin list), and registers. It implements the plugin interface itself
+  (`addSynthdefs`, `listenOSC`, `handleSlot`), mirroring FxBase for both variants, picked by
+  `FxSetup.respondsTo(\sendGroup)`: the sonocircuit fork (one `sendGroup`, `\FxReplacer` with
+  inBus/outBus after the effect) or sixolet's original (`~sendAGroup`/`~sendBGroup`, `\replacer`
+  with in/out, effect at the head). If the fx framework changes, recheck `handleSlot`.
+- OSC: `/fx_shallows/slot`, `/fx_shallows/set`. Engine-unit values (volume linear, time in s,
+  input in dB, stereo 0..2); `t_kick` is never stored, or every new slot would start with a kick.
+- Lua: `script_post_init` hook named `fx shallows post init`, which sorts after the fork's
+  `_fx mod post init` (groups + "fx" separator). It adds the group, then bangs its own params
+  (values first, slot last), since they arrive after the script's own bang. The slot bang (`none`)
+  also clears a slot left from the previous script. Host PSETs save the values, but a script's
+  startup PSET load runs before the group exists, so it starts at defaults.
+- Param IDs (stable): `fx_shallows` (group, 13), `fx_shallows_slot`, `fx_shallows_slot_drywet`,
+  `fx_shallows_rate`, `_damp`, `_depth`, `_lpg`, `_volume`, `_time`, `_floor`, `_input`, `_noise`,
+  `_stereo`, `_kick`. Specs and formatters come from `Shallows.specs`/`Shallows.fmt`.
+- Not yet tried on hardware.
 
 ## Params (stable IDs: keep them for PSET/PMAP compatibility)
 
@@ -113,6 +145,8 @@ PSETs are never auto-loaded. Renaming a param ID orphans its saved session value
 8. **fx mod buses.** sixolet/fx makes `~sendA`/`~sendB` at SC startup; the sonocircuit fork makes them on
    `/fxmod/alloc` at `script_pre_init`, which matron sends before the engine load. `mods.is_loaded`
    is true only after an enable plus a restart. Guide: https://splines.cc/guides/fx/
+9. **Never name an optional class in a `.sc` here.** `lib/FxShallows.sc` compiles on every norns
+   that has shallows, fx mod or not: look classes up with `\Name.asClass` (see "fx mod effect").
 
 ## Testing
 
@@ -136,6 +170,13 @@ It does the following:
    for the wide modes, and 1.0 after the bypass at 8 s. A fourth run routes send A to the main out
    at level 1: RMS must double (0.131 → 0.262). `analyze.py` prints the per-100 ms frequency, RMS, NaN check and L/R correlation.
    Bypass should read a steady 440 Hz with LRcorr 1.0.
+5. fx mod effect, if an fx checkout exists (`FX_CHECKOUT`, default `../fx`, with remote `upstream`
+   = sixolet/fx): `mod_harness.lua` runs `lib/mod.lua` against the real `fx/lib/fx.lua` (quiet
+   when fx is disabled, 13 params, defaults sent before the slot, unit conversions, two script
+   loads). `fx.scd` compiles `FxShallows` beside the fork and the original framework and checks
+   registration, the nodes and groups for insert/send a/send b, `/set` and `/slot`, then
+   NRT-renders `\fxShallows` (440 Hz, no NaN). The normal engine compile (no fx on the path)
+   proves SuperCollider still compiles without the fx mod.
 
 Environment notes:
 

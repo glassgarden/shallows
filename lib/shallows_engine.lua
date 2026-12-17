@@ -3,13 +3,6 @@
 
 local Shallows = {}
 
-local function fmt_time(s)
-  if s < 1 then return string.format('%d ms', math.floor(s * 1000 + 0.5)) end
-  return string.format('%.2f s', s)
-end
-
-local function pct(p) return string.format('%d%%', math.floor(p:get() * 100 + 0.5)) end
-
 Shallows.specs = {
   rate   = controlspec.new(0.05, 25, 'exp', 0, 1.5, 'Hz'),
   damp   = controlspec.new(0.002, 6, 'exp', 0, 0.3, 's'),
@@ -34,7 +27,28 @@ Shallows.panel = {
 }
 
 Shallows.input_options = { 'pad -6dB', 'normal', 'boost +6dB' }
-local input_db = { -6, 0, 6 }
+Shallows.input_db = { -6, 0, 6 }
+local input_db = Shallows.input_db
+-- option order is PSET-stable: append new modes, never reorder
+Shallows.stereo_options = { 'mono', 'wide', 'mono > wide' }
+
+local function fmt_time(s)
+  if s < 1 then return string.format('%d ms', math.floor(s * 1000 + 0.5)) end
+  return string.format('%.2f s', s)
+end
+
+local function pct(p) return string.format('%d%%', math.floor(p:get() * 100 + 0.5)) end
+
+-- param formatters, shared with the fx mod effect (lib/mod.lua)
+Shallows.fmt = {
+  rate = function(p) return string.format('%.2f Hz', p:get()) end,
+  damp = function(p) return fmt_time(p:get()) end,
+  pct = pct,
+  volume = function(p) return string.format('%+.1f dB', p:get()) end,
+  time = function(p) return string.format('%.1f ms', p:get()) end,
+  floor = function(p) return string.format('%d Hz', math.floor(p:get() + 0.5)) end,
+}
+local fmt = Shallows.fmt
 
 -- put the input monitor back to the user's system MIX setting
 function Shallows.restore_monitor()
@@ -57,10 +71,8 @@ function Shallows.add_params(on_change)
   end
 
   params:add_separator('shallows_panel', 'SHALLOWS')
-  ctl('shallows_rate', 'rate', Shallows.specs.rate, function(v) engine.rate(v) end,
-    function(p) return string.format('%.2f Hz', p:get()) end)
-  ctl('shallows_damp', 'damp', Shallows.specs.damp, function(v) engine.damp(v) end,
-    function(p) return fmt_time(p:get()) end)
+  ctl('shallows_rate', 'rate', Shallows.specs.rate, function(v) engine.rate(v) end, fmt.rate)
+  ctl('shallows_damp', 'damp', Shallows.specs.damp, function(v) engine.damp(v) end, fmt.damp)
   ctl('shallows_depth', 'depth', Shallows.specs.depth, function(v) engine.depth(v) end, pct)
   ctl('shallows_lpg', 'lpg', Shallows.specs.lpg, function(v) engine.lpg(v) end, pct)
   ctl('shallows_mix', 'mix', Shallows.specs.mix, function(v) engine.mix(v) end,
@@ -71,18 +83,15 @@ function Shallows.add_params(on_change)
       return string.format('%d%% wet', math.floor(v * 100 + 0.5))
     end)
   ctl('shallows_volume', 'volume', Shallows.specs.volume, function(v) engine.volume(util.dbamp(v)) end,
-    function(p) return string.format('%+.1f dB', p:get()) end)
+    fmt.volume)
 
   params:add_separator('shallows_inside', 'INSIDE')
-  ctl('shallows_time', 'delay time', Shallows.specs.time, function(v) engine.time(v / 1000) end,
-    function(p) return string.format('%.1f ms', p:get()) end)
-  ctl('shallows_floor', 'lpg adjust', Shallows.specs.floor, function(v) engine.floor(v) end,
-    function(p) return string.format('%d Hz', math.floor(p:get() + 0.5)) end)
+  ctl('shallows_time', 'delay time', Shallows.specs.time, function(v) engine.time(v / 1000) end, fmt.time)
+  ctl('shallows_floor', 'lpg adjust', Shallows.specs.floor, function(v) engine.floor(v) end, fmt.floor)
   params:add_option('shallows_input', 'input stage', Shallows.input_options, 2)
   params:set_action('shallows_input', function(i) engine.input(input_db[i]); changed() end)
   ctl('shallows_noise', 'bbd noise', Shallows.specs.noise, function(v) engine.noise(v) end, pct)
-  -- option order is PSET-stable: append new modes, never reorder
-  params:add_option('shallows_stereo', 'field', { 'mono', 'wide', 'mono > wide' }, 2)
+  params:add_option('shallows_stereo', 'field', Shallows.stereo_options, 2)
   params:set_action('shallows_stereo', function(i) engine.stereo(i - 1); changed() end)
   -- the system input monitor sends dry input straight to the outputs, beside the engine;
   -- muting it here never writes the saved system mix level (see Shallows.restore_monitor)
