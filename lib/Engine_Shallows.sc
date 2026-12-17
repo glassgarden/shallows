@@ -44,10 +44,16 @@ Engine_Shallows : CroneEngine {
 	// It makes its own named controls (rate, damp, depth, time, lpg, floor, volume, input, noise,
 	// stereo, t_kick); the caller gives the raw inputs plus mix and bypass, already smoothed (or
 	// constants), and gets back (out: stereo array, modL, modR, step, open).
-	*kfield { arg rawL, rawR, mix = 1, bypass = 0;
-		var rate = \rate.kr(1.5), damp = \damp.kr(0.3), depth = \depth.kr(0.5), time = \time.kr(0.008);
-		var lpg = \lpg.kr(0.6), floor = \floor.kr(500), volume = \volume.kr(1), input = \input.kr(0);
-		var noise = \noise.kr(0.15), stereo = \stereo.kr(1), t_kick = \t_kick.tr(0);
+	// ctl (optional) replaces any of those controls with a signal of the caller's, in engine units
+	// (volume linear, time in s, input in dB, stereo 0..2): the fx rack sends param values raw.
+	*kfield { arg rawL, rawR, mix = 1, bypass = 0, ctl;
+		var c = ctl ? ();
+		var rate = c[\rate] ?? { \rate.kr(1.5) }, damp = c[\damp] ?? { \damp.kr(0.3) };
+		var depth = c[\depth] ?? { \depth.kr(0.5) }, time = c[\time] ?? { \time.kr(0.008) };
+		var lpg = c[\lpg] ?? { \lpg.kr(0.6) }, floor = c[\floor] ?? { \floor.kr(500) };
+		var volume = c[\volume] ?? { \volume.kr(1) }, input = c[\input] ?? { \input.kr(0) };
+		var noise = c[\noise] ?? { \noise.kr(0.15) }, stereo = c[\stereo] ?? { \stereo.kr(1) };
+		var t_kick = c[\t_kick] ?? { \t_kick.tr(0) };
 
 		// crossfaded routing weights, so switching modes doesn't click
 		var sep = BinaryOpUGen('==', stereo, 1).lag(0.05);   // inputs kept separate (wide)

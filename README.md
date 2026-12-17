@@ -83,7 +83,7 @@ Your settings are saved when you leave the script (or put norns to sleep) and re
 
 shallows is also an effect for the [fx mod](https://splines.cc/guides/fx/), so you can put the k-field on any script that uses a SuperCollider engine (or nb voices).
 
-1. Install the fx mod (sixolet's original or the sonocircuit fork) in `dust/code/fx`.
+1. Install the fx mod in `dust/code/fx`: sixolet's original, the sonocircuit fork, or vehka's rack (`v2` branch). On the rack, shallows is a native unit: place it from the rack page or its **slot**, as with any other effect.
 2. In **SYSTEM > MODS**, enable **fx** and **shallows**, then **SYSTEM > RESTART**.
 3. Load any script. In PARAMS, open the **fx shallows** group and set **slot**:
    - **insert**: processes the script's whole output. **dry/wet** appears, and works like MIX (full wet is vibrato, halfway is chorus).

@@ -1,6 +1,7 @@
-// FxShallows: the k-field as an effect for the norns fx mod
-// (https://github.com/sixolet/fx or the sonocircuit fork), so other scripts can use it as an
-// insert or on send a / send b. The Lua side is lib/mod.lua.
+// FxShallows: the k-field as an effect for the norns fx mod, so other scripts can use it as an
+// insert or on send a / send b. The Lua side is lib/mod.lua. Three frameworks:
+//   vehka/fx (the rack): a native FxUnit named \shallows (*rackField), nothing else below applies
+//   sixolet/fx and the sonocircuit fork: the v1 plugin interface, duck-typed (the rest of this class)
 //
 // norns compiles every .sc under dust/code, enabled mod or not. A class that inherits from
 // FxBase, or names FxSetup in its code, would break SuperCollider for everyone who runs the
@@ -29,12 +30,32 @@ FxShallows {
 	}
 
 	*initClass {
+		var rack = \FxUnit.asClass;
+		// vehka/fx (the rack): a native unit. Its FxSetup is a v1 shim; don't register there too.
+		if(rack.notNil) {
+			Class.initClassTree(rack);
+			\FxRack.asClass !? { |r| Class.initClassTree(r) };
+			rack.register(\shallows, { arg in; this.rackField(in) }, (title: "shallows", tail: 0.1));
+			^this
+		};
 		setup = \FxSetup.asClass;
 		if(setup.notNil) {
 			// FxSetup.initClass resets its plugin list, so it must run before we register
 			Class.initClassTree(setup);
 			setup.register(this.new);
 		};
+	}
+
+	// The rack's unit: it supplies the I/O, dry/wet, bypass and fades, and sends param values as
+	// the Lua params hold them (see lib/mod.lua), so convert them to engine units here.
+	*rackField { arg in;
+		var ctl = (
+			volume: \volume_db.kr(0).dbamp,
+			time: \time_ms.kr(8) * 0.001,
+			input: Select.kr((\input_i.kr(2) - 1).clip(0, 2), [-6, 0, 6]),
+			stereo: (\stereo_i.kr(2) - 1).clip(0, 2)
+		);
+		^Engine_Shallows.kfield(in[0], in[1], 1, 0, ctl)[\out]
 	}
 
 	subPath { ^"/fx_shallows" }

@@ -65,7 +65,10 @@ The same folder is also a mod (SYSTEM > MODS > shallows) that adds the k-field t
 effect for any script: insert, send a or send b. It works only with the fx mod installed in
 `dust/code/fx` and enabled; otherwise `lib/mod.lua` prints a line and returns early.
 
-- **DSP is shared:** `Engine_Shallows.kfield(rawL, rawR, mix, bypass)` builds the whole field with
+- **Three fx frameworks.** sixolet/fx and the sonocircuit fork take the v1 plugin interface
+  below. **vehka/fx (`v2` branch, "the rack") is what the user's norns runs**: there shallows is a
+  native unit (see "vehka/fx rack" below), never a v1 plugin.
+- **DSP is shared:** `Engine_Shallows.kfield(rawL, rawR, mix, bypass, ctl)` builds the whole field with
   NamedControls and returns `(out:, modL:, modR:, step:, open:)`. The engine SynthDef passes lagged
   `mix`/`bypass` controls; `\fxShallows` passes `1, 0` (full wet, no bypass). Change the sound there,
   once.
@@ -87,6 +90,17 @@ effect for any script: insert, send a or send b. It works only with the fx mod i
 - Param IDs (stable): `fx_shallows` (group, 13), `fx_shallows_slot`, `fx_shallows_slot_drywet`,
   `fx_shallows_rate`, `_damp`, `_depth`, `_lpg`, `_volume`, `_time`, `_floor`, `_input`, `_noise`,
   `_stereo`, `_kick`. Specs and formatters come from `Shallows.specs`/`Shallows.fmt`.
+- **vehka/fx rack.** Detected by `\FxUnit.asClass` (SC) and `fx.register` (Lua). SC:
+  `FxUnit.register(\shallows, { |in| FxShallows.rackField(in) }, (title:, tail: 0.1))` from
+  `*initClass`, returning before the v1 registration (the rack's `FxSetup` is a v1 shim whose
+  legacy wrapper sets `plugin.syn`/`plugin.drywet`, which our duck class can't take: that was the
+  first on-device bug, `drywet_ not understood`, and the effect never sounded). Lua:
+  `fx.register{name = 'shallows', params = {...}}`; the rack makes the group, slot, dry/wet
+  (`fx_shallows_mix`), bypass (`fx_shallows_bypass`), adds them after the script's init, restores
+  and places the unit; no hook of ours. The rack sends param values raw (`/fx/set shallows key
+  value`), so params whose units differ use keys of their own under the v1 param IDs
+  (`param_id`): `volume_db`, `time_ms`, `input_i`, `stereo_i`; `rackField` converts them via
+  `kfield`'s `ctl`. `t_kick` is a binary trigger.
 - **SYSTEM > MODS page** (`lib/mod_menu.lua`, registered even when fx is missing so it can say
   why; "no script running" when the params don't exist). E1 belongs to the system menu, so it's
   E2 select (SLOT, RATE, DAMP, DEPTH, LPG, MIX = the slot's dry/wet, VOLUME), E3 change, K2 back
@@ -185,6 +199,12 @@ It does the following:
    registration, the nodes and groups for insert/send a/send b, `/set` and `/slot`, then
    NRT-renders `\fxShallows` (440 Hz, no NaN). The normal engine compile (no fx on the path)
    proves SuperCollider still compiles without the fx mod.
+6. vehka/fx rack, only with `FX_RACK=<checkout of vehka/fx v2>`: `mod_rack_harness.lua` runs the
+   rack's own `core.add_params` on our declaration (all `fx_shallows_*` IDs, `/fx/set` keys, the
+   menu page placing the unit and editing `fx_shallows_mix`); `fx_rack.scd` checks the native unit
+   (no legacy twin), builds `fxu_shallows` and renders it in place on bus 0 (volume_db −6 at 2 s
+   halves the RMS, 0.120 → 0.061). The device's copy can be fetched with
+   `scp -r we@<norns>:dust/code/fx/lib <dir>/` (it has local edits on top of `v2`).
 
 Environment notes:
 

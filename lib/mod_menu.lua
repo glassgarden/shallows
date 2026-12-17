@@ -12,7 +12,8 @@ local ITEMS = {
   { id = 'fx_shallows_damp', label = 'DAMP' },
   { id = 'fx_shallows_depth', label = 'DEPTH' },
   { id = 'fx_shallows_lpg', label = 'LPG' },
-  { id = 'fx_shallows_slot_drywet', label = 'MIX' },
+  -- the slot's dry/wet: v1 frameworks (our add_slot) and the vehka/fx rack name it differently
+  { ids = { 'fx_shallows_slot_drywet', 'fx_shallows_mix' }, label = 'MIX' },
   { id = 'fx_shallows_volume', label = 'VOLUME' },
 }
 local KNOB_Y = 57
@@ -28,7 +29,18 @@ end
 return function(unavailable)
   local sel = 2 -- start on RATE: the slot is a deliberate choice
 
-  local function ready() return unavailable == nil and params.lookup['fx_shallows_slot'] ~= nil end
+  -- the param id of an item, for items whose id depends on the fx framework
+  local function pid(item)
+    if item.id then return item.id end
+    for _, id in ipairs(item.ids) do
+      if params.lookup[id] then return id end
+    end
+    return item.ids[1]
+  end
+
+  local function ready()
+    return unavailable == nil and params.lookup['fx_shallows_slot'] ~= nil and params.lookup[pid(ITEMS[6])] ~= nil
+  end
   local function raw(id) return params:get_raw(id) end
   local function is_insert() return params:get('fx_shallows_slot') == 4 end
 
@@ -61,7 +73,7 @@ return function(unavailable)
       local x = 11 + (i - 2) * 21
       local on = sel == i
       local dim = ITEMS[i].label == 'MIX' and not is_insert()
-      local a = math.pi * 0.75 + raw(ITEMS[i].id) * math.pi * 1.5
+      local a = math.pi * 0.75 + raw(pid(ITEMS[i])) * math.pi * 1.5
       screen.level(on and 12 or (dim and 1 or 3))
       circle(x, KNOB_Y, 4)
       screen.stroke()
@@ -89,7 +101,7 @@ return function(unavailable)
     draw_water()
     -- the selected control, large enough to read at a glance
     local item = ITEMS[sel]
-    local value = params:string(item.id)
+    local value = params:string(pid(item))
     if item.label == 'MIX' and not is_insert() then value = 'insert only' end
     screen.level(6)
     screen.move(1, 45)
@@ -119,7 +131,7 @@ return function(unavailable)
     if n == 2 then
       sel = util.clamp(sel + d, 1, #ITEMS)
     elseif n == 3 then
-      params:delta(ITEMS[sel].id, d)
+      params:delta(pid(ITEMS[sel]), d)
     end
     mods.menu.redraw()
   end

@@ -25,9 +25,40 @@ end
 
 local Fx = require 'fx/lib/fx'
 local Shallows = require(NAME .. '/lib/shallows_engine')
-
-local FxShallows = Fx:new { subpath = SUBPATH }
 local specs, fmt = Shallows.specs, Shallows.fmt
+
+-- vehka/fx (the rack) has a declarative API: it makes the group, slot, dry/wet ("fx_shallows_mix")
+-- and bypass itself, adds the params after the script's init, restores them and places the unit.
+-- SC side: the native unit \shallows (FxShallows.rackField). Values arrive at SC as the params hold
+-- them, so the controls whose units differ get keys of their own (volume_db, time_ms, input_i,
+-- stereo_i) under the same param IDs as the v1 path below.
+if Fx.register then
+  local unit = Fx.register {
+    name = 'shallows',
+    title = 'fx shallows',
+    params = {
+      { id = 'rate', name = 'rate', spec = specs.rate, formatter = fmt.rate },
+      { id = 'damp', name = 'damp', spec = specs.damp, formatter = fmt.damp },
+      { id = 'depth', name = 'depth', spec = specs.depth, formatter = fmt.pct },
+      { id = 'lpg', name = 'lpg', spec = specs.lpg, formatter = fmt.pct },
+      { id = 'volume_db', param_id = 'fx_shallows_volume', name = 'volume', spec = specs.volume, formatter = fmt.volume },
+      { id = 'time_ms', param_id = 'fx_shallows_time', name = 'delay time', spec = specs.time, formatter = fmt.time },
+      { id = 'floor', name = 'lpg adjust', spec = specs.floor, formatter = fmt.floor },
+      { id = 'input_i', param_id = 'fx_shallows_input', name = 'input stage', type = 'option',
+        options = Shallows.input_options, default = 2 },
+      { id = 'noise', name = 'bbd noise', spec = specs.noise, formatter = fmt.pct },
+      { id = 'stereo_i', param_id = 'fx_shallows_stereo', name = 'field', type = 'option',
+        options = Shallows.stereo_options, default = 2 },
+      { id = 't_kick', param_id = 'fx_shallows_kick', name = 'disturb the water', type = 'binary',
+        behavior = 'trigger' },
+    },
+  }
+  print(NAME .. ': registered with the fx rack')
+  return unit
+end
+
+-- sixolet/fx and the sonocircuit fork (v1): our own params, added after the script's init
+local FxShallows = Fx:new { subpath = SUBPATH }
 
 local function send(key, val)
   osc.send({ 'localhost', 57120 }, SUBPATH .. '/set', { key, val })

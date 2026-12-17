@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Offline checks for shallows (no norns needed).
 # usage: test/run_tests.sh [path/to/norns-checkout] [tag]   (default checkout: ../norns, then ../../norns)
+# env: FX_CHECKOUT (sixolet/fx-style checkout, default ../fx), FX_RACK (vehka/fx v2 checkout, optional)
 # needs: lua + luac (5.3+), git; optional: sclang/scsynth, uv (for numpy/soundfile/pillow)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -32,6 +33,13 @@ if [ -f "$FX/lib/fx.lua" ]; then
   fi
 else
   echo "== fx mod effect: no fx checkout at $FX (set FX_CHECKOUT), skipped"
+fi
+
+# vehka/fx (the rack, v2 branch): set FX_RACK to a checkout of it
+FX_RACK="${FX_RACK:-}"
+if [ -n "$FX_RACK" ] && [ -f "$FX_RACK/lib/core.lua" ]; then
+  echo "== fx rack (vehka/fx): lib/mod.lua against $FX_RACK/lib/core.lua"
+  lua "$HERE/mod_rack_harness.lua" "$OUT/core" "$PROJ" "$FX_RACK"
 fi
 
 if command -v uv >/dev/null; then
@@ -81,6 +89,18 @@ YAML
         uv run -q --no-project --with numpy --with soundfile python -I -W ignore "$HERE/analyze.py" "$OUT/fx_$v/out/fx.wav" | grep -v "^ch \|nan.*nan"
       fi
     done
+  fi
+  if [ -n "$FX_RACK" ] && [ -f "$FX_RACK/lib/FxUnit.sc" ]; then
+    echo "-- fx rack effect (vehka/fx): native unit, def, NRT render"
+    mkdir -p "$OUT/fx_rack/out"
+    cp "$FX_RACK"/lib/*.sc "$OUT/fx_rack/"
+    sed "s|excludePaths|  - $OUT/fx_rack\nexcludePaths|" "$OUT/lang.yaml" > "$OUT/lang_fx_rack.yaml"
+    (cd "$OUT" && timeout 120 sclang -l "$OUT/lang_fx_rack.yaml" "$HERE/fx_rack.scd" "$OUT/fx_rack/out" > "$OUT/render-fx-rack.log" 2>&1) || true
+    grep "^OK\|^FAIL\|CHECKS" "$OUT/render-fx-rack.log" || { echo "fx rack render failed, see $OUT/render-fx-rack.log"; exit 1; }
+    grep -q "CHECKS PASSED" "$OUT/render-fx-rack.log" || exit 1
+    if command -v uv >/dev/null; then
+      uv run -q --no-project --with numpy --with soundfile python -I -W ignore "$HERE/analyze.py" "$OUT/fx_rack/out/fx_rack.wav" | grep -v "^ch \|nan.*nan"
+    fi
   fi
   echo "-- lpg sweep (110 Hz saw at -18 dBFS, wet, no modulation): centroid should rise at every step"
   (cd "$OUT" && timeout 120 sclang -l "$OUT/lang.yaml" "$HERE/lpg_sweep.scd" "$OUT" > "$OUT/render-lpg.log" 2>&1) || true
